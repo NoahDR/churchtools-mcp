@@ -26,8 +26,8 @@ Claude ──HTTPS──▶ Fly.io (fra, 1 Maschine, 256 MB) ──HTTPS + Login
 - **Standard ist lesen.** `CT_READONLY=true`: Schreib-Tools, `ct_execute_plan` und `ct_login` gibt es nicht.
   `ct_api_request` (mit `ct_search_api`, `ct_get_operation`) ist aus; mit `CT_REMOTE_GENERIC_API=true` liest es nur
   per GET, nur unter `/api`, ohne Host, `..` und Query im Pfad.
-- **Audit.** Eine JSON-Zeile je Tool-Aufruf (Zeit, Tool, ok/Fehler) und je Login-Ereignis. Abgelehnte Logins nennen
-  nur die GitHub-ID. Kein Inhalt, keine Personendaten: `fly logs`.
+- **Audit.** Eine JSON-Zeile je Tool-Aufruf (Zeit, Tool, ok/Fehler) und je Login-Ereignis. Erfolgreiche und
+  abgelehnte Logins nennen nur die GitHub-ID. Kein Inhalt, keine Personendaten: `fly logs`.
 - **Eine Maschine.** Codes, verbrauchte Refresh-Tokens und das Rate-Limit liegen im Speicher. Nie mehr als eine
   Maschine betreiben. Nach einem Neustart ist der Speicher leer: ein bereits benutzter Refresh-Token wäre bis zum
   Ablauf wieder gültig. Gegen Missbrauch hilft `TOKEN_EPOCH`.
@@ -78,7 +78,8 @@ dort ändern.
    EOF
    ```
 
-5. **Ausrollen, genau eine Maschine.** Vorher die Image-Digests in `Dockerfile` festschreiben (Kommentar dort).
+5. **Ausrollen, genau eine Maschine.** Die Basis-Images sind im `Dockerfile` per Digest festgeschrieben; Dependabot
+   schlägt neue Digests vor.
 
    ```bash
    fly deploy --ha=false

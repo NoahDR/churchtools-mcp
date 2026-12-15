@@ -66,6 +66,57 @@ test("CT_READONLY=false adds the writing tools, still no login and no generic AP
   expect(names).not.toContain("ct_search_api");
 });
 
+test("with CT_READONLY=false every tool that does not only read says it writes nothing, except ct_execute_plan", async () => {
+  const app = makeApp({ CT_READONLY: "false" });
+  const listed = await rpc(app, accessToken(), { method: "tools/list" });
+  const { result } = (await listed.json()) as {
+    result: {
+      tools: {
+        name: string;
+        description: string;
+        annotations: { readOnlyHint?: boolean };
+      }[];
+    };
+  };
+
+  const writing = result.tools.filter(
+    (tool) => tool.annotations.readOnlyHint !== true,
+  );
+  expect(writing.length).toBeGreaterThan(50);
+  expect(
+    writing
+      .filter((tool) => !tool.description.startsWith("Writes nothing"))
+      .map((tool) => tool.name),
+  ).toEqual(["ct_execute_plan"]);
+  expect(app.calls).toHaveLength(0);
+});
+
+test("with CT_READONLY=false a write tool only reads and returns a plan; ct_execute_plan writes", async () => {
+  const person = { id: 12, firstName: "Anna", lastName: "Admin" };
+  const app = makeApp(
+    { CT_READONLY: "false" },
+    json({ data: { id: 7, firstName: "Anna", lastName: "Admin" } }),
+    json({ data: "csrf" }),
+    json({ data: person }),
+    json({ data: person }),
+    new Response(null, { status: 204 }),
+  );
+  const writes = () => app.calls.filter((c) => c.method !== "GET");
+
+  const planned = await call(app, "ct_delete_person", { personId: 12 });
+
+  expect(planned.isError, planned.text).toBe(false);
+  expect(writes()).toEqual([]);
+  const { token } = JSON.parse(planned.text ?? "") as { token: string };
+
+  const executed = await call(app, "ct_execute_plan", { token });
+
+  expect(executed.isError, executed.text).toBe(false);
+  expect(writes().map((c) => `${c.method} ${c.path}`)).toEqual([
+    "DELETE /churchtools/api/persons/12",
+  ]);
+});
+
 test("CT_REMOTE_GENERIC_API=true adds the generic tools, and ct_api_request only reads", async () => {
   const app = makeApp({ CT_REMOTE_GENERIC_API: "true" });
 
