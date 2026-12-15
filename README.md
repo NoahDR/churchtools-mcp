@@ -102,6 +102,12 @@ skips the "changed since" check, because there is nothing to compare.
 
 Found a vulnerability? Please report it privately: [SECURITY.md](SECURITY.md).
 
+## Remote (Fly.io)
+
+Besides stdio, the server runs as a private HTTPS service on Fly.io, for one person: its own OAuth 2.1 login
+through GitHub, a personal ChurchTools login token, read-only by default. Setup, secrets and the kill switch
+(German): [docs/remote.md](docs/remote.md).
+
 <details>
 <summary><b>All tools</b></summary>
 
@@ -132,9 +138,10 @@ Found a vulnerability? Please report it privately: [SECURITY.md](SECURITY.md).
 <details>
 <summary><b>Not included (yet)</b></summary>
 
-- HTTP transport, several instances, an npm package: it runs locally over stdio against one instance.
+- Several instances, an npm package: it runs against one instance, locally over stdio or as the single-user
+  remote server above.
 - Bulk writes and an audit log: one record per write, and ChurchTools keeps its own history.
-- OAuth and long-lived login tokens: the login is password plus 2FA code, per session.
+- Multi-user OAuth: the remote server lets in the one GitHub account you allow.
 - A tool that creates only an event: `ct_create_appointment` does it through an event template
   ([docs/churchtools-api.md](docs/churchtools-api.md)).
 - Splitting appointment series, editing a single occurrence, event service counts, 2FA enrolment,

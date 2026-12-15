@@ -10,6 +10,7 @@ ChurchTools data. TypeScript on Node 26, MCP SDK v2, stdio, one instance configu
 | `src/index.ts`                                 | entry: starts the server on stdio                                                   |
 | `src/server.ts`                                | `createServer()`: registers every tool: session, plan, generic API and curated      |
 | `src/config.ts`, `src/plans.ts`, `src/spec.ts` | `.env` settings; write plans with token and guard; the instance's OpenAPI spec      |
+| `src/http.ts`, `src/remote/`                   | remote entry for Fly.io: Streamable HTTP, own OAuth server, rate limit, audit log   |
 | `src/ct/`                                      | HTTP client (cookies, CSRF, errors) and the login session with 2FA                  |
 | `src/tools/`                                   | curated tools for persons, groups, calendars and events                             |
 | `test/`                                        | Vitest, mocked fetch (`fake-fetch.ts`); `e2e.stdio.test.ts` starts the built server |

@@ -1,0 +1,33 @@
+app = "<deine-app>"   # cp fly.toml.example fly.toml, dann den Namen eintragen; fly.toml ist git-ignoriert
+primary_region = "fra"
+
+[build]
+  dockerfile = "Dockerfile"
+
+# Not secret. The secrets (CT_URL, CT_LOGIN_TOKEN, OAUTH_*, GITHUB_*, ALLOWED_GITHUB_IDS, JWT_SECRET)
+# are set with `fly secrets set`: see docs/remote.md.
+[env]
+  PORT = "8080"
+  PUBLIC_URL = "https://<deine-app>.fly.dev"
+  CT_READONLY = "true"
+  CT_REMOTE_GENERIC_API = "false"
+
+# Run at most ONE machine: authorization codes, spent refresh tokens and open plans live in memory.
+# Deploy with `fly deploy --ha=false`, and keep it at one with `fly scale count 1`.
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/healthz"
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "10s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { type Config, readConfig } from "../config.js";
+import { readConfig } from "../config.js";
 import {
   type CtClient,
   SessionExpiredError,
@@ -13,6 +13,8 @@ export type SessionState =
 
 export const loginRequired =
   "Not logged in to ChurchTools, or the session expired. Ask the user for the current 2FA code and call ct_login with it.";
+const tokenRejected =
+  "ChurchTools rejected CT_LOGIN_TOKEN: it is revoked or no longer valid. Create a new token and set it.";
 
 const loginSchema = z.object({
   data: z.object({
@@ -54,13 +56,62 @@ export function createSession({
   fetch: typeof globalThis.fetch;
 }) {
   const config = readConfig(env);
-  const newClient = (baseUrl: string) => createCtClient({ baseUrl, fetch });
+  const loginToken = config.ok ? config.config.loginToken : undefined;
+  const newClient = (baseUrl: string) =>
+    createCtClient({
+      baseUrl,
+      fetch,
+      authorization: loginToken && `Login ${loginToken}`,
+    });
   let client: CtClient | undefined;
   let state: SessionState = { state: "logged_out" };
+  let connecting: Promise<void> | undefined;
+
+  /** With a login token the token is the login: no code, and a lost session reconnects on the next call. */
+  function connect(): Promise<void> {
+    connecting ??= (async () => {
+      if (!config.ok || !loginToken) throw new Error(loginRequired);
+      const mine = newClient(config.config.url);
+      client = mine;
+      try {
+        const user = await identify(mine);
+        if (client === mine) state = { state: "ready", ...user };
+      } catch (error) {
+        if (client === mine) state = { state: "logged_out" };
+        const message =
+          error instanceof SessionExpiredError
+            ? tokenRejected
+            : errorText(error);
+        throw new Error(`Login failed: ${redact(message, [loginToken])}`);
+      }
+    })().finally(() => {
+      connecting = undefined;
+    });
+    return connecting;
+  }
+
+  /** Who the session is, and the CSRF token its writes need. */
+  async function identify(fresh: CtClient) {
+    const user = parse(
+      whoamiSchema,
+      await fresh.request("GET", "/whoami", {
+        query: { only_allow_authenticated: true },
+      }),
+      "/whoami",
+    ).data;
+    if (user.id <= 0)
+      throw new Error("ChurchTools still sees the anonymous user");
+    fresh.setCsrfToken(
+      parse(csrfSchema, await fresh.request("GET", "/csrftoken"), "/csrftoken")
+        .data,
+    );
+    return { personId: user.id, name: `${user.firstName} ${user.lastName}` };
+  }
 
   async function signIn(
     fresh: CtClient,
-    { username, password }: Config,
+    username: string,
+    password: string,
     code: string,
   ) {
     const login = parse(
@@ -85,20 +136,7 @@ export function createSession({
     } else if (login.status !== "success") {
       throw new Error(login.message || `status ${login.status}`);
     }
-    const user = parse(
-      whoamiSchema,
-      await fresh.request("GET", "/whoami", {
-        query: { only_allow_authenticated: true },
-      }),
-      "/whoami",
-    ).data;
-    if (user.id <= 0)
-      throw new Error("ChurchTools still sees the anonymous user");
-    fresh.setCsrfToken(
-      parse(csrfSchema, await fresh.request("GET", "/csrftoken"), "/csrftoken")
-        .data,
-    );
-    return { personId: user.id, name: `${user.firstName} ${user.lastName}` };
+    return identify(fresh);
   }
 
   /** A 401 logs out only the session it happened on, never a newer one. */
@@ -123,12 +161,16 @@ export function createSession({
     /** A new login always starts a fresh cookie jar; a failure leaves the session logged out. */
     async login(code: string): Promise<SessionState> {
       if (!config.ok) throw new Error(config.error);
-      const { url, password } = config.config;
+      const { url, username, password } = config.config;
+      if (username === undefined) {
+        await connect();
+        return state;
+      }
       const mine = newClient(url);
       client = mine;
       state = { state: "logged_out" };
       try {
-        const user = await signIn(mine, config.config, code);
+        const user = await signIn(mine, username, password, code);
         // Only the newest ct_login sets the state; an older one just reports it.
         if (client === mine) state = { state: "ready", ...user };
         return state;
@@ -144,13 +186,26 @@ export function createSession({
       if (!config.ok) {
         return { configValid: false, configError: config.error, ...state };
       }
+      const loginError =
+        loginToken && state.state !== "ready"
+          ? await connect().then(
+              () => undefined,
+              (error: unknown) => errorText(error),
+            )
+          : undefined;
       client ??= newClient(config.config.url);
       const info = await instance(client);
-      return { configValid: true, ...state, instance: info };
+      return {
+        configValid: true,
+        ...state,
+        ...(loginError && { loginError }),
+        instance: info,
+      };
     },
 
     /** Runs a call on a ready session; a 401 logs out and asks for the 2FA code. */
     async use<T>(action: (client: CtClient) => Promise<T>): Promise<T> {
+      if (loginToken && state.state !== "ready") await connect();
       const current = client;
       if (state.state !== "ready" || !current) throw new Error(loginRequired);
       try {
@@ -158,7 +213,7 @@ export function createSession({
       } catch (error) {
         if (!(error instanceof SessionExpiredError)) throw error;
         expire(current);
-        throw new Error(loginRequired);
+        throw new Error(loginToken ? tokenRejected : loginRequired);
       }
     },
   };

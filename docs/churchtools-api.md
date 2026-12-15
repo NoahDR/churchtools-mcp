@@ -13,6 +13,17 @@ code relies on: when a live case fails, fix the fact here and the code that reli
 - **Date ranges.** `GET /calendars/appointments` includes the `to` day: `from` and `to` on the same day
   read that day. `GET /events` leaves the `to` day out, so `ct_list_events` sends the day after.
 
+## Login token
+
+- **Header.** `Authorization: Login <token>` logs a request in with a person's personal login token: no
+  `POST /login`, no 2FA code, no cookie needed. `CT_LOGIN_TOKEN` uses it; the client sends it to `CT_URL` only.
+  The token is shown by `GET /persons/{personId}/logintoken`, which `ct_api_request` refuses on purpose.
+- **Not proven live.** The live suite does not cover the token yet. Unverified: that a token works while the
+  person has 2FA on, that writes need no CSRF token (the session fetches one anyway), and how to revoke one.
+  Look up the operations on `/persons/{personId}/logintoken` with `ct_get_operation`.
+- **A revoked token** answers 401 like an expired session: the session logs out and reconnects with the token on
+  the next call.
+
 ## Persons and groups
 
 - **Person search.** `GET /persons?query=` matches one field only. A full-name search filters `firstName`

@@ -1,8 +1,8 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { type Query } from "./ct/client.js";
-import { createSession } from "./ct/session.js";
-import { createPlans, guardOf } from "./plans.js";
+import { type Session, createSession } from "./ct/session.js";
+import { type Plans, createPlans, guardOf } from "./plans.js";
 import { registerAbsenceTools } from "./tools/absences.js";
 import { registerAgendaTools } from "./tools/agenda.js";
 import { registerCalendarTools } from "./tools/calendars.js";
@@ -21,6 +21,7 @@ import { registerTagNoteTools } from "./tools/tags-notes.js";
 import { registerWikiTools } from "./tools/wiki.js";
 import { toolResult } from "./tools/result.js";
 import {
+  type Spec,
   createSpec,
   describeOperation,
   methods,
@@ -34,7 +35,42 @@ export interface Dependencies {
   fetch: typeof globalThis.fetch;
   /** Where the OpenAPI spec is cached; without it, the spec stays in memory only. */
   cacheDir?: string;
+  /** The session, plans and spec to use; without it each server gets its own. */
+  shared?: Shared;
+  /** Set when the server is reachable from the internet: see `Remote`. */
+  remote?: Remote;
 }
+
+/** What several servers of one process share: the ChurchTools login, the open plans and the spec. */
+export interface Shared {
+  session: Session;
+  plans: Plans;
+  spec: Spec;
+}
+
+/** Remote mode: `readonly` offers only tools that read; `genericApi` offers the generic API tools, and `ct_api_request` then only reads. */
+export interface Remote {
+  readonly: boolean;
+  genericApi: boolean;
+}
+
+export function createShared({ env, fetch, cacheDir }: Dependencies): Shared {
+  const session = createSession({ env, fetch });
+  return {
+    session,
+    plans: createPlans(session),
+    spec: createSpec(session, cacheDir),
+  };
+}
+
+/** A path relative to /api, spelled the plain way: no host, no `..`, no encoding, no query. */
+const remotePath = z
+  .string()
+  .regex(/^\/[A-Za-z0-9._~{}/-]*$/, "must be a plain path such as /persons/12")
+  .refine(
+    (path) => !path.startsWith("//") && !path.includes(".."),
+    "must be a plain path such as /persons/12",
+  );
 
 /** Login runs through ct_login only; these return or change the session's secrets. */
 const notExposed =
@@ -48,15 +84,22 @@ const queryValue = z.union([
 ]);
 const method = z.enum(methods).describe("The HTTP method");
 
-export function createServer({
-  env,
-  fetch,
-  cacheDir,
-}: Dependencies): McpServer {
+export function createServer(deps: Dependencies): McpServer {
+  const { remote } = deps;
+  const { session, plans, spec } = deps.shared ?? createShared(deps);
   const server = new McpServer({ name: "churchtools-mcp", version: "0.1.0" });
-  const session = createSession({ env, fetch });
-  const plans = createPlans(session);
-  const spec = createSpec(session, cacheDir);
+  if (remote) {
+    // The login is the token's; the generic API is opt-in; and a tool that does not say it only reads stays closed.
+    const generic = ["ct_search_api", "ct_get_operation", "ct_api_request"];
+    const hidden = new Set(["ct_login", ...(remote.genericApi ? [] : generic)]);
+    const register = server.registerTool.bind(server);
+    server.registerTool = (...args: Parameters<typeof register>) => {
+      const tool = register(...args);
+      const reads = args[1].annotations?.readOnlyHint === true;
+      if (hidden.has(args[0]) || (remote.readonly && !reads)) tool.remove();
+      return tool;
+    };
+  }
   registerPersonTools(server, { session, plans });
   registerGroupTools(server, { session, plans });
   registerCalendarTools(server, { session, plans });
@@ -82,6 +125,7 @@ export function createServer({
     body?: unknown;
   }) {
     const { method, path, query, body } = request;
+    if (remote && method !== "GET") throw new Error("Only GET is allowed here");
     if (method === "GET" && body !== undefined) {
       throw new Error("A GET takes no body; put its parameters into `query`");
     }
@@ -214,26 +258,23 @@ export function createServer({
     "ct_api_request",
     {
       title: "Call the ChurchTools API",
-      description:
-        "Calls any operation of the ChurchTools REST API. GET runs at once. POST, PUT, PATCH and DELETE write nothing: they return a plan with a preview and a token for ct_execute_plan. The path must match an operation of the spec, with every value filled in.",
+      description: remote
+        ? "Reads from the ChurchTools REST API with GET. The path must match a GET operation of the spec, with every value filled in."
+        : "Calls any operation of the ChurchTools REST API. GET runs at once. POST, PUT, PATCH and DELETE write nothing: they return a plan with a preview and a token for ct_execute_plan. The path must match an operation of the spec, with every value filled in.",
       inputSchema: z.object({
-        method,
-        path: z
-          .string()
-          .describe(
-            "Concrete path relative to /api without a query string, e.g. /persons/12",
-          ),
+        method: remote ? z.literal("GET") : method,
+        path: (remote ? remotePath : z.string()).describe(
+          "Concrete path relative to /api without a query string, e.g. /persons/12",
+        ),
         query: z
           .record(z.string(), queryValue)
           .optional()
           .describe("Query parameters; an array repeats the key"),
         body: z.unknown().optional().describe("The JSON body of a write"),
       }),
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: false,
-        openWorldHint: true,
-      },
+      annotations: remote
+        ? { readOnlyHint: true, openWorldHint: true }
+        : { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
     (request) => toolResult(() => apiRequest(request)),
   );

@@ -1,0 +1,13 @@
+.env
+.env.*
+.git
+.github
+.claude
+.mcp.json
+node_modules
+dist
+coverage
+test
+docs
+*.md
+.DS_Store

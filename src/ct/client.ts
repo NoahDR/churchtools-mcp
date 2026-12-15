@@ -202,10 +202,13 @@ function wait(ms: number): Promise<void> {
 export function createCtClient({
   baseUrl,
   fetch,
+  authorization,
   timeoutMs = 60_000,
 }: {
   baseUrl: string;
   fetch: typeof globalThis.fetch;
+  /** The `Authorization` header of a login token; it goes to `baseUrl` only, as redirects are never followed. */
+  authorization?: string;
   /** A request, its body included, that takes longer fails instead of blocking the tool call. */
   timeoutMs?: number;
 }) {
@@ -226,6 +229,7 @@ export function createCtClient({
   function headersFor(method: Method, path: string, hasBody: boolean) {
     const headers: Record<string, string> = { accept: "application/json" };
     if (hasBody) headers["content-type"] = "application/json";
+    if (authorization) headers.authorization = authorization;
     if (cookies.size > 0) {
       headers.cookie = [...cookies].map(([n, v]) => `${n}=${v}`).join("; ");
     }

@@ -7,3 +7,6 @@ coverage/
 .env.*
 !.env.example
 .DS_Store
+
+# Persönliche Deploy-Konfiguration: nur fly.toml.example ist im Repo.
+fly.toml
