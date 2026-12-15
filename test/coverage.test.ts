@@ -134,7 +134,7 @@ const reads: [string, Record<string, unknown>, string][] = [
     {
       personId: 7,
     },
-    "/churchtools/api/persons/7/servicerequests",
+    "/churchtools/api/persons/7/servicerequests?only_future=true",
   ],
   [
     "ct_get_person_service_request",

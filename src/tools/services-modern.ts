@@ -1,5 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { parseList, read } from "./common.js";
+import { toolResult } from "./result.js";
 import {
   bodyFields,
   fields,
@@ -61,14 +63,6 @@ export function registerModernServiceTools(
       key: "persons",
     },
     {
-      name: "ct_list_person_service_requests",
-      title: "List a person's service requests",
-      description: "Lists every service request of one person.",
-      input: z.object({ personId }),
-      path: (a) => `/persons/${S(a.personId)}/servicerequests`,
-      key: "serviceRequests",
-    },
-    {
       name: "ct_get_person_service_request",
       title: "Get a person's service request",
       description: "Shows one service request of one person.",
@@ -96,6 +90,7 @@ export function registerModernServiceTools(
       key: "candidates",
     },
   ]);
+  registerPersonServiceRequests(server, deps);
   const eventGuard = (a: { eventId?: unknown }) => `/events/${S(a.eventId)}`;
   registerPlans(server, deps, [
     {
@@ -191,4 +186,92 @@ export function registerModernServiceTools(
         `Decline exchange request ${S(a.requestId)} of person ${S(a.personId)}`,
     },
   ]);
+}
+
+const day = z.iso.date();
+const listInput = z
+  .object({
+    personId,
+    from: day.optional().describe("First day, YYYY-MM-DD; default today"),
+    to: day.optional().describe("Last day, YYYY-MM-DD, included"),
+    open: z
+      .boolean()
+      .optional()
+      .describe("true lists only requests still waiting for an answer"),
+  })
+  .refine(
+    ({ from, to }) => !from || !to || from <= to,
+    "to must not be before from",
+  );
+
+/** One service request, without the meta, permissions, person objects and deprecated aliases of the answer. */
+const serviceRequest = z
+  .object({
+    id: z.number(),
+    event: z
+      .object({
+        id: z.number().nullish(),
+        name: z.string().nullish(),
+        startDate: z.string().nullish(),
+      })
+      .catch({}),
+    serviceId: z.number().nullish(),
+    serviceName: z.string().nullish(),
+    index: z.number().nullish(),
+    isAccepted: z.boolean().nullish(),
+    agreed: z.boolean().nullish(),
+    isValid: z.boolean().nullish(),
+    comment: z.string().nullish(),
+    requesterPerson: z.object({ title: z.string().nullish() }).catch({}),
+  })
+  .transform((r) => ({
+    id: r.id,
+    event: r.event,
+    serviceId: r.serviceId,
+    serviceName: r.serviceName,
+    index: r.index,
+    // `agreed` is the deprecated name of isAccepted.
+    isAccepted: r.isAccepted ?? r.agreed,
+    isValid: r.isValid,
+    comment: r.comment || undefined,
+    requesterName: r.requesterPerson.title,
+  }));
+
+/** Today as YYYY-MM-DD in UTC, the zone of the events' startDate. */
+const today = () => new Date().toISOString().slice(0, 10);
+
+/**
+ * A person's service requests in a day range, from today by default. ChurchTools filters only
+ * `only_future`, so the range and `open` are applied here, on the event's start day in UTC.
+ */
+function registerPersonServiceRequests(
+  server: McpServer,
+  { session }: ToolDeps,
+): void {
+  server.registerTool(
+    "ct_list_person_service_requests",
+    {
+      title: "List a person's service requests",
+      description:
+        "Lists the service requests of one person whose event starts in a day range (default: from today on), with event, service name, isAccepted and isValid. open=true lists only valid requests not yet accepted.",
+      inputSchema: listInput,
+      annotations: read,
+    },
+    ({ personId, from = today(), to, open }) =>
+      toolResult(async () => {
+        const path = `/persons/${personId}/servicerequests`;
+        const answer = await session.use((client) =>
+          client.request("GET", path, {
+            query: from >= today() ? { only_future: true } : undefined,
+          }),
+        );
+        const { data } = parseList(serviceRequest, answer, path);
+        const serviceRequests = data.filter((r) => {
+          const start = r.event.startDate?.slice(0, 10);
+          if (!start || start < from || (to && start > to)) return false;
+          return !open || (r.isValid !== false && r.isAccepted !== true);
+        });
+        return { serviceRequests };
+      }),
+  );
 }
