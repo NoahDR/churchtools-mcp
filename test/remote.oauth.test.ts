@@ -96,6 +96,16 @@ test("the consent page sends the visitor to GitHub with state and PKCE, bound to
   expect(await consent.text()).toContain('method="post"');
 });
 
+test("an allowed GitHub account is logged with its id", async () => {
+  const app = makeApp({}, ...githubAnswers());
+
+  await loginAs(app);
+
+  const line = JSON.parse(app.lines.at(-1) ?? "{}") as Record<string, unknown>;
+  expect(line).toMatchObject({ event: "login_ok", github_id: 1001 });
+  expectNoSecrets(app.lines.join("\n"));
+});
+
 test("a foreign GitHub account gets no code and is logged by id only", async () => {
   const app = makeApp({}, ...githubAnswers(2002));
 

@@ -6,7 +6,11 @@ import { type Plans, createPlans, guardOf } from "./plans.js";
 import { registerAbsenceTools } from "./tools/absences.js";
 import { registerAgendaTools } from "./tools/agenda.js";
 import { registerCalendarTools } from "./tools/calendars.js";
-import { registerEventTools } from "./tools/events.js";
+import {
+  type ServiceNames,
+  createServiceNames,
+  registerEventTools,
+} from "./tools/events.js";
 import { registerGroupTools } from "./tools/groups.js";
 import { registerFactTools } from "./tools/facts.js";
 import { registerMasterdataTools } from "./tools/masterdata.js";
@@ -41,11 +45,12 @@ export interface Dependencies {
   remote?: Remote;
 }
 
-/** What several servers of one process share: the ChurchTools login, the open plans and the spec. */
+/** What several servers of one process share: the ChurchTools login, the open plans, the spec and the service names. */
 export interface Shared {
   session: Session;
   plans: Plans;
   spec: Spec;
+  services: ServiceNames;
 }
 
 /** Remote mode: `readonly` offers only tools that read; `genericApi` offers the generic API tools, and `ct_api_request` then only reads. */
@@ -60,6 +65,7 @@ export function createShared({ env, fetch, cacheDir }: Dependencies): Shared {
     session,
     plans: createPlans(session),
     spec: createSpec(session, cacheDir),
+    services: createServiceNames(session),
   };
 }
 
@@ -86,7 +92,7 @@ const method = z.enum(methods).describe("The HTTP method");
 
 export function createServer(deps: Dependencies): McpServer {
   const { remote } = deps;
-  const { session, plans, spec } = deps.shared ?? createShared(deps);
+  const { session, plans, spec, services } = deps.shared ?? createShared(deps);
   const server = new McpServer({ name: "churchtools-mcp", version: "0.1.0" });
   if (remote) {
     // The login is the token's; the generic API is opt-in; and a tool that does not say it only reads stays closed.
@@ -103,7 +109,7 @@ export function createServer(deps: Dependencies): McpServer {
   registerPersonTools(server, { session, plans });
   registerGroupTools(server, { session, plans });
   registerCalendarTools(server, { session, plans });
-  registerEventTools(server, { session, plans });
+  registerEventTools(server, { session, plans, services });
   registerAgendaTools(server, { session, plans });
   registerSongTools(server, { session, plans });
   registerModernServiceTools(server, { session, plans });

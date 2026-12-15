@@ -498,7 +498,7 @@ test("of two plans for one open slot, the second aborts after the first filled i
     event(),
     servicesAnswer(),
     event(),
-    servicesAnswer(),
+    // The service names stay in memory: the second plan reads no /services.
     event(),
     json({ data: filled.eventServices[1] }),
     event(filled),
@@ -557,13 +557,17 @@ test("list events over eleven years returns every event of the one answer", asyn
     startDate: "2026-10-11T08:00:00Z",
     eventServices: [sermon],
   }));
-  const { client, requests } = await ready([json({ data: many })]);
+  const { client, requests } = await ready([
+    json({ data: many }),
+    servicesAnswer(),
+  ]);
 
   const result = await ok(client, "ct_list_events", {
     from: "2020-01-01",
     to: "2030-12-31",
   });
 
-  expect(requests()).toHaveLength(1);
+  // One read of the events, one of the service names.
+  expect(requests()).toHaveLength(2);
   expect(result.events).toHaveLength(1500);
 });

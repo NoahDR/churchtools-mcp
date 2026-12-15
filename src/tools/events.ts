@@ -89,34 +89,77 @@ const listInput = z
         "Last day, YYYY-MM-DD, included. Without it, ChurchTools reads up to today plus two months",
       ),
     canceled: z.boolean().optional().describe("true includes canceled events"),
+    only_filled: z
+      .boolean()
+      .optional()
+      .describe("true leaves out assignments that have no person and no name"),
   })
   .refine(
     ({ from, to }) => !from || !to || from <= to,
     "to must not be before from",
   );
 
+/** The service names by id, loaded once and kept for an hour; a failed read is not kept. */
+export interface ServiceNames {
+  load(): Promise<(serviceId: number) => string | null | undefined>;
+}
+
+const serviceNamesTtl = 3_600_000;
+
+export function createServiceNames(
+  session: Pick<Session, "use">,
+): ServiceNames {
+  let cached: { names: Map<number, string | null | undefined>; at: number } = {
+    names: new Map(),
+    at: -Infinity,
+  };
+  return {
+    /** The name of a service by its id; a failed read, except a lost login, names each "(unknown: <reason>)". */
+    async load() {
+      if (Date.now() - cached.at >= serviceNamesTtl) {
+        try {
+          const answer = await session.use((client) =>
+            client.request("GET", "/services"),
+          );
+          const { data } = parseList(service, answer, "/services");
+          cached = {
+            names: new Map(data.map((s) => [s.id, s.name])),
+            at: Date.now(),
+          };
+        } catch (error) {
+          if (error instanceof Error && error.message === loginRequired)
+            throw error;
+          return () => `(unknown: ${errorText(error)})`;
+        }
+      }
+      const { names } = cached;
+      return (serviceId) => names.get(serviceId);
+    },
+  };
+}
+
+/** The value without its null and undefined fields. */
+const withoutNulls = <T extends object>(value: T) =>
+  Object.fromEntries(
+    Object.entries(value).filter(([, v]) => v !== null && v !== undefined),
+  ) as Partial<T>;
+
 /** Registers the event and service tools: reads answer at once, writes return a plan for ct_execute_plan. */
 export function registerEventTools(
   server: McpServer,
-  { session, plans }: { session: Pick<Session, "use">; plans: Plans },
+  {
+    session,
+    plans,
+    services = createServiceNames(session),
+  }: {
+    session: Pick<Session, "use">;
+    plans: Plans;
+    services?: ServiceNames;
+  },
 ): void {
   const get = (path: string, query?: Query) =>
     session.use((client) => client.request("GET", path, { query }));
-
-  /** The name of a service by its id; a failed read, except a lost login, names each "(unknown: <reason>)". */
-  async function serviceNames(): Promise<
-    (serviceId: number) => string | null | undefined
-  > {
-    try {
-      const { data } = parseList(service, await get("/services"), "/services");
-      const names = new Map(data.map((s) => [s.id, s.name]));
-      return (serviceId) => names.get(serviceId);
-    } catch (error) {
-      if (error instanceof Error && error.message === loginRequired)
-        throw error;
-      return () => `(unknown: ${errorText(error)})`;
-    }
-  }
+  const serviceNames = () => services.load();
 
   const withServiceName = (
     a: Assignment,
@@ -168,18 +211,29 @@ export function registerEventTools(
     {
       title: "List ChurchTools events",
       description:
-        "Lists the events in a date range with id, name, start, end, canceled state and their service assignments (id, serviceId, personId, assignee name, isAccepted, isValid). Use ct_get_event for service names and the whole event.",
+        "Lists the events in a date range with id, name, start, end, canceled state and their service assignments (id, serviceId, serviceName, personId, assignee name, isAccepted, isValid); empty fields are left out. only_filled=true leaves out unfilled assignments. Use ct_get_event for the whole event.",
       inputSchema: listInput,
       annotations: read,
     },
-    ({ to, ...input }) =>
+    ({ to, only_filled, ...input }) =>
       toolResult(async () => {
         const answer = await get("/events", {
           ...input,
           to: to && nextDay(to),
           include: "eventServices",
         });
-        return { events: parseList(compactEvent, answer, "/events").data };
+        const { data } = parseList(compactEvent, answer, "/events");
+        const named = data.some((e) =>
+          e.eventServices.some((a) => a.serviceId != null),
+        );
+        const names = named ? await serviceNames() : () => undefined;
+        const events = data.map((event) => ({
+          ...withoutNulls(event),
+          eventServices: event.eventServices
+            .filter((a) => !only_filled || a.personId != null || !!a.name)
+            .map((a) => withoutNulls(withServiceName(a, names))),
+        }));
+        return { events };
       }),
   );
 

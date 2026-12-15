@@ -332,7 +332,7 @@ export function createOAuth({
       audit({ event: "login_denied", github_id: id });
       return fail("Dieser GitHub-Account ist nicht freigeschaltet.", 403);
     }
-    audit({ event: "login_ok" });
+    audit({ event: "login_ok", github_id: id });
     const target = new URL(entry.request.redirectUri);
     target.searchParams.set(
       "code",

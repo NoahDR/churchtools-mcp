@@ -1,7 +1,7 @@
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { loginRequired } from "../src/ct/session.js";
-import { createServer } from "../src/server.js";
+import { type Shared, createServer, createShared } from "../src/server.js";
 import {
   code,
   cookieValue,
@@ -90,7 +90,16 @@ const compactGathering = {
   startDate: "2026-10-11T08:00:00Z",
   endDate: "2026-10-11T09:30:00Z",
   isCanceled: false,
-  eventServices: [compactSermon, compactMusic],
+  eventServices: [
+    { ...compactSermon, serviceName: "Sermon" },
+    {
+      id: 6,
+      serviceId: 31,
+      serviceName: "Piano",
+      isAccepted: false,
+      isValid: true,
+    },
+  ],
 };
 const services = [
   { id: 30, name: "Sermon", serviceGroupId: 2, sortKey: 1, groupIds: [] },
@@ -108,6 +117,16 @@ async function connectClient(fetch: typeof globalThis.fetch) {
   const [clientTransport, serverTransport] =
     InMemoryTransport.createLinkedPair();
   await createServer({ env, fetch }).connect(serverTransport);
+  const client = new Client({ name: "test-client", version: "0.0.0" });
+  await client.connect(clientTransport);
+  return client;
+}
+
+/** A client of a server that shares `shared` with others, as the remote entry does. */
+async function connectShared(fetch: typeof globalThis.fetch, shared: Shared) {
+  const [clientTransport, serverTransport] =
+    InMemoryTransport.createLinkedPair();
+  await createServer({ env, fetch, shared }).connect(serverTransport);
   const client = new Client({ name: "test-client", version: "0.0.0" });
   await client.connect(clientTransport);
   return client;
@@ -190,14 +209,79 @@ test("list events sends one GET /events with from, to, canceled and include=even
   });
 });
 
-test("list events returns per event id, name, dates, canceled state and its compact assignments", async () => {
+test("list events returns per event id, name, dates, canceled state and its compact assignments with service names, without empty fields", async () => {
   const { client } = await ready([
     json({ data: [gathering], meta: { count: 1 } }),
+    servicesAnswer(),
   ]);
 
   expect(await ok(client, "ct_list_events")).toEqual({
     events: [compactGathering],
   });
+});
+
+test("list events with only_filled leaves out the assignments without person or name", async () => {
+  const external = { ...music, id: 8, name: "Guest speaker" };
+  const { client } = await ready([
+    json({
+      data: [{ ...gathering, eventServices: [sermon, music, external] }],
+    }),
+    servicesAnswer(),
+  ]);
+
+  const { events } = await ok(client, "ct_list_events", { only_filled: true });
+
+  expect(events).toMatchObject([
+    { eventServices: [{ id: 5 }, { id: 8, name: "Guest speaker" }] },
+  ]);
+  expect(
+    (events as { eventServices: unknown[] }[])[0]?.eventServices,
+  ).toHaveLength(2);
+});
+
+test("list events reads /services once per hour for every server of one process", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const { fetch, calls } = fakeFetch(
+      ...loginAnswers(),
+      event(),
+      servicesAnswer(),
+      json({ data: [gathering] }),
+      json({ data: [gathering] }),
+      json({ data: [gathering] }),
+      servicesAnswer(),
+    );
+    const shared = createShared({ env, fetch });
+    const first = await connectShared(fetch, shared);
+    await call(first, "ct_login", { code });
+    await ok(first, "ct_get_event", { eventId: 12 });
+    await ok(first, "ct_list_events");
+    const second = await connectShared(fetch, shared);
+    await ok(second, "ct_list_events");
+    vi.advanceTimersByTime(3_600_000);
+    await ok(second, "ct_list_events");
+
+    const reads = calls.filter((c) => c.path === `${api}/services`);
+    expect(reads).toHaveLength(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("list events keeps no failed /services read: the next call reads again", async () => {
+  const { client, requests } = await ready([
+    json({ data: [gathering] }),
+    json({ message: "busy" }, { status: 503 }),
+    json({ data: [gathering] }),
+    servicesAnswer(),
+  ]);
+
+  const failed = await ok(client, "ct_list_events");
+  const named = await ok(client, "ct_list_events");
+
+  expect(JSON.stringify(failed)).toContain("(unknown:");
+  expect(named).toEqual({ events: [compactGathering] });
+  expect(requests().filter((r) => r.endsWith("/services"))).toHaveLength(2);
 });
 
 test.each([[[]], [null], [{}], [undefined]])(
@@ -218,6 +302,7 @@ test("list events reads an assignment whose person is [] and drops one without a
   const external = { id: 8, person: [], name: "Guest speaker", agreed: true };
   const { client } = await ready([
     json({ data: [{ id: 13, eventServices: [odd, external, sermon] }] }),
+    servicesAnswer(),
   ]);
 
   expect(await ok(client, "ct_list_events")).toEqual({
@@ -226,7 +311,7 @@ test("list events reads an assignment whose person is [] and drops one without a
         id: 13,
         eventServices: [
           { id: 8, name: "Guest speaker", isAccepted: true },
-          compactSermon,
+          { ...compactSermon, serviceName: "Sermon" },
         ],
       },
     ],

@@ -41,6 +41,10 @@ code relies on: when a live case fails, fix the fact here and the code that reli
 - **Event create.** Events have no `POST`. An appointment creates them from a template of its calendar
   (`GET /eventtemplates`): `events: [{ eventTemplateId, startDate }]` in the appointment's create body,
   which `ct_create_appointment` takes in `fields`. Deleting the appointment deletes its events.
+- **A person's service requests.** `GET /persons/{personId}/servicerequests` filters only by
+  `only_future` (events from midnight today on), not by a date range. `ct_list_person_service_requests`
+  sends it when its range starts today or later and filters the day range on `event.startDate` itself.
+  Each record carries `serviceName`, so no `/services` read is needed there.
 - **Event services.** `DELETE /events/{eventId}/eventservices/{eventServiceId}` removes the service slot
   itself. To free an assignment, decline it: `POST /events/{eventId}/servicerequests/{eventServiceId}/decline`.
 - **Event service path.** In `PUT /events/{eventId}/eventservices/{serviceId}` the last parameter is the
