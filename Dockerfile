@@ -1,9 +1,8 @@
-# Pin both base images by digest before the first deploy, so a rebuild cannot pull a changed image:
+# Both base images are pinned by the digest of their multi-platform index, so a rebuild cannot pull a
+# changed image. Dependabot (docker) proposes new digests; to check one by hand:
 #   docker buildx imagetools inspect node:26-alpine
-#   docker buildx imagetools inspect gcr.io/distroless/nodejs26-debian13:nonroot
-# then write `image:tag@sha256:...`. Dependabot can keep the digests current.
 
-FROM node:26-alpine AS build
+FROM node:26-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS build
 WORKDIR /app
 # .npmrc sets ignore-scripts: no dependency runs code at install.
 COPY package.json package-lock.json .npmrc ./
@@ -13,7 +12,7 @@ COPY src ./src
 RUN npm run build && npm ci --omit=dev
 
 # No shell, no npm, no package manager; the image runs as the unprivileged user `nonroot`.
-FROM gcr.io/distroless/nodejs26-debian13:nonroot
+FROM gcr.io/distroless/nodejs26-debian13:nonroot@sha256:98f3e55809fbef854a14bbcfc7a83e70906ff818643b60ff1c997a1c9ff49ac9
 WORKDIR /app
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
