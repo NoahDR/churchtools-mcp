@@ -127,7 +127,7 @@ const reads: [string, Record<string, unknown>, string][] = [
       eventId: 5,
       serviceId: 6,
     },
-    "/churchtools/api/events/5/services/6/possiblepersons",
+    "/churchtools/api/events/5/services/6/candidates",
   ],
   [
     "ct_list_person_service_requests",
