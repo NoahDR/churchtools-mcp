@@ -20,8 +20,8 @@ const requestId = id.describe("The service/exchange request's id");
 
 /**
  * Modern service requests (Event/Service tags). `ct_assign_event_service` already uses the
- * modern `PUT /events/{eventId}/servicerequests/{id}` path; the deprecated `eventservices`
- * writes stay only in the pre-existing external-helper tool (see PR notes).
+ * modern `PUT /events/{eventId}/servicerequests/{id}` path, as does the external-helper tool;
+ * no tool writes to the deprecated `eventservices` paths.
  */
 export function registerModernServiceTools(
   server: McpServer,
