@@ -521,7 +521,7 @@ test("update event previews a patch of the changed fields only, then a cancel re
   });
 
   expect(p.preview.summary).toBe(
-    "Cancel event 12 (Sunday gathering on 2026-10-11T08:00:00Z)",
+    "Update and cancel event 12 (Sunday gathering on 2026-10-11T08:00:00Z)",
   );
   expect(p.preview.changes).toEqual([
     {
@@ -576,6 +576,50 @@ test("an event update never sends PUT to the event", async () => {
 
   expect(requests().filter((r) => r.startsWith("PUT"))).toEqual([]);
   expect(requests().at(-1)).toBe(`PATCH ${eventPath}`);
+});
+
+test("a plan that updates and cancels patches first, then posts the cancel", async () => {
+  const { client, calls, requests } = await ready([
+    event(),
+    event(),
+    event({ ...gathering, adminIds: [7, 9] }),
+    new Response(null, { status: 204 }),
+  ]);
+  const p = await plan(client, "ct_update_event", {
+    eventId: 12,
+    isCanceled: true,
+    adminIds: [7, 9],
+  });
+
+  await ok(client, "ct_execute_plan", { token: p.token });
+
+  expect(requests().slice(2)).toEqual([
+    `PATCH ${eventPath}`,
+    `POST ${eventPath}/cancel`,
+  ]);
+  expect(calls.slice(2).map((c) => c.body)).toEqual([
+    { adminIds: [7, 9] },
+    { sendMail: false },
+  ]);
+});
+
+test("a cancel that fails after the patch reports the patch as written", async () => {
+  const { client } = await ready([
+    event(),
+    event(),
+    event({ ...gathering, adminIds: [7, 9] }),
+    json({ message: "Forbidden" }, { status: 403 }),
+  ]);
+  const p = await plan(client, "ct_update_event", {
+    eventId: 12,
+    isCanceled: true,
+    adminIds: [7, 9],
+  });
+
+  const text = await fails(client, "ct_execute_plan", { token: p.token });
+
+  expect(text).toContain("Change 2 of 2 (POST /events/12/cancel) failed");
+  expect(text).toContain("Written: PATCH /events/12");
 });
 
 test("an event whose assignments changed since the preview aborts the update with zero writes", async () => {

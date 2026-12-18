@@ -359,7 +359,7 @@ export function registerEventTools(
           throw new Error(`No change: ${event} already has these values`);
         }
         return plans.createPlan({
-          summary: `${cancel === true ? "Cancel" : "Update"} ${event}`,
+          summary: `${cancel !== true ? "Update" : changes.length > 1 ? "Update and cancel" : "Cancel"} ${event}`,
           changes,
           guards: [guard],
         });
