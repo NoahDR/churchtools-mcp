@@ -63,9 +63,10 @@ code relies on: when a live case fails, fix the fact here and the code that reli
 
 - **Modern service requests.** `PUT /events/{eventId}/servicerequests/{requestId}` (plus its
   `/accept`, `/decline` and `/undo` POSTs) is the non-deprecated path; `ct_assign_event_service`
-  already used it. The deprecated `PUT .../eventservices/{serviceId}` remains only in
-  `ct_set_external_event_service`, whose `agreed` flag has no verified modern equivalent in the
-  curated flow, so it is kept and guarded like before instead of silently changing behaviour.
+  already used it. The deprecated `PUT .../eventservices/{serviceId}` is, per the spec (2026-12), an alias of
+  it with the same body: `agreed` is the legacy alias of `isAccepted`, `name` fills the slot without a
+  person, and both ignore `comment`. `ct_set_external_event_service` therefore sends
+  `{ name, isAccepted, comment }` to `.../servicerequests/{id}`, and no tool calls `eventservices` anymore.
 - **Booking conflicts.** `POST /bookings/conflicts` only determines conflicts and creates
   nothing, so booking plans call it for their preview and `ct_check_booking_conflicts` exposes
   it as a read-style check.

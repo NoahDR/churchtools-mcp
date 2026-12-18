@@ -539,7 +539,7 @@ test('set external helper with an empty comment previews and sends comment ""', 
     event(),
     servicesAnswer(),
     event(),
-    new Response(null, { status: 204 }),
+    json({ data: { id: 31 } }),
   ]);
 
   const p = await plan(client, "ct_set_external_event_service", {
@@ -550,13 +550,7 @@ test('set external helper with an empty comment previews and sends comment ""', 
   });
   await ok(client, "ct_execute_plan", { token: p.token });
 
-  const body = {
-    eventId: 12,
-    eventServiceId: 6,
-    name: "Gast aus Ulm",
-    agreed: true,
-    comment: "",
-  };
+  const body = { name: "Gast aus Ulm", isAccepted: true, comment: "" };
   expect(p.preview.changes[0]?.fields).toEqual(afterOnly(body));
   expect(calls[3]?.body).toEqual(body);
 });

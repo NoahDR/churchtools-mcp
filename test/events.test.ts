@@ -907,12 +907,12 @@ test.each([
 
 // ct_set_external_event_service
 
-test("set external helper previews exactly the body it puts, with eventId, eventServiceId and agreed false by default", async () => {
+test("set external helper previews exactly the body it puts to servicerequests, with isAccepted false by default", async () => {
   const { client, calls, requests, writes } = await ready([
     event(),
     servicesAnswer(),
     event(),
-    new Response(null, { status: 204 }),
+    json({ data: { id: 31, name: "Guest speaker", isAccepted: false } }),
   ]);
 
   const p = await plan(client, "ct_set_external_event_service", {
@@ -920,19 +920,14 @@ test("set external helper previews exactly the body it puts, with eventId, event
     name: " Guest speaker ",
   });
 
-  const body = {
-    eventId: 12,
-    eventServiceId: 6,
-    name: "Guest speaker",
-    agreed: false,
-  };
+  const body = { name: "Guest speaker", isAccepted: false };
   expect(p.preview.summary).toBe(
     "Set external helper Guest speaker for Piano (assignment 6) of event 12 (Sunday gathering on 2026-10-11T08:00:00Z)",
   );
   expect(p.preview.changes).toEqual([
     {
       method: "PUT",
-      path: "/events/12/eventservices/6",
+      path: "/events/12/servicerequests/6",
       fields: asPreviewFields(body),
     },
   ]);
@@ -946,12 +941,30 @@ test("set external helper previews exactly the body it puts, with eventId, event
 
   expect(requests().slice(2)).toEqual([
     `GET ${eventPath}`,
-    `PUT ${eventPath}/eventservices/6`,
+    `PUT ${eventPath}/servicerequests/6`,
   ]);
   expect(calls[3]?.body).toEqual(body);
 });
 
-test("set external helper sends agreed and a comment when given", async () => {
+test("set external helper never calls the deprecated eventservices path", async () => {
+  const { client, requests } = await ready([
+    event(),
+    servicesAnswer(),
+    event(),
+    json({ data: { id: 31 } }),
+  ]);
+  const p = await plan(client, "ct_set_external_event_service", {
+    ...ids,
+    name: "Guest speaker",
+    agreed: true,
+  });
+
+  await ok(client, "ct_execute_plan", { token: p.token });
+
+  expect(requests().filter((r) => r.includes("/eventservices"))).toEqual([]);
+});
+
+test("set external helper sends agreed as isAccepted and a comment when given", async () => {
   const { client } = await ready([event(), servicesAnswer()]);
 
   const p = await plan(client, "ct_set_external_event_service", {
@@ -963,10 +976,8 @@ test("set external helper sends agreed and a comment when given", async () => {
 
   expect(p.preview.changes[0]?.fields).toEqual(
     asPreviewFields({
-      eventId: 12,
-      eventServiceId: 6,
       name: "Guest speaker",
-      agreed: true,
+      isAccepted: true,
       comment: "Brings own guitar",
     }),
   );

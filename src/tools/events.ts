@@ -444,7 +444,7 @@ export function registerEventTools(
     {
       title: "Plan to give an event service to a helper outside ChurchTools",
       description:
-        "Writes nothing: returns a plan that fills one service assignment of an event (ct_get_event) with the name of a helper who has no ChurchTools account. For a ChurchTools person use ct_assign_event_service. ChurchTools gives the filled assignment a new id; ct_get_event shows it.",
+        "Writes nothing: returns a plan that fills one service assignment of an event (ct_get_event) with the name of a helper who has no ChurchTools account; agreed is sent as isAccepted. For a ChurchTools person use ct_assign_event_service. ChurchTools gives the filled assignment a new id; ct_get_event shows it.",
       inputSchema: z.strictObject({
         eventId,
         eventServiceId,
@@ -466,8 +466,8 @@ export function registerEventTools(
             `Set external helper ${name} for ${service} of ${event}`,
           {
             method: "PUT",
-            path: `/events/${eventId}/eventservices/${eventServiceId}`,
-            body: { eventId, eventServiceId, name, agreed, comment },
+            path: `/events/${eventId}/servicerequests/${eventServiceId}`,
+            body: { name, isAccepted: agreed, comment },
           },
         ),
       ),
