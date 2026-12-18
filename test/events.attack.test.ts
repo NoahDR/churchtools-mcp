@@ -53,7 +53,7 @@ const gathering = {
   id: 12,
   guid: "g-12",
   name: "Gottesdienst – Erntedank",
-  description: "",
+  description: "Stühle mitbringen",
   startDate: "2026-10-11T08:00:00Z",
   endDate: "2026-10-11T09:30:00Z",
   isCanceled: false,
@@ -348,12 +348,12 @@ test("executing an assignment of a person puts exactly the previewed personId, i
 
 // ct_update_event: cancel, then un-cancel
 
-test("cancel then un-cancel: each plan previews and puts only isCanceled", async () => {
+test("cancel then un-cancel: cancel posts to /cancel without mail, un-cancel patches only isCanceled", async () => {
   const canceled = { ...gathering, isCanceled: true };
   const { client, calls, requests } = await ready([
     event(),
     event(),
-    event(canceled),
+    new Response(null, { status: 204 }),
     event(canceled),
     event(canceled),
     event(),
@@ -370,15 +370,25 @@ test("cancel then un-cancel: each plan previews and puts only isCanceled", async
   });
   await ok(client, "ct_execute_plan", { token: undo.token });
 
+  expect(cancel.preview.changes).toEqual([
+    {
+      method: "POST",
+      path: "/events/12/cancel",
+      fields: { sendMail: { after: false } },
+    },
+  ]);
   expect(undo.preview.changes[0]?.fields).toEqual({
     isCanceled: { before: true, after: false },
   });
-  expect(requests().filter((r) => r.startsWith("PUT"))).toEqual([
-    `PUT ${eventPath}`,
-    `PUT ${eventPath}`,
+  const writes = calls.filter((c) => c.method !== "GET");
+  expect(requests().filter((r) => !r.startsWith("GET"))).toEqual([
+    `POST ${eventPath}/cancel`,
+    `PATCH ${eventPath}`,
   ]);
-  const puts = calls.filter((c) => c.method === "PUT").map((c) => c.body);
-  expect(puts).toEqual([{ isCanceled: true }, { isCanceled: false }]);
+  expect(writes.map((c) => c.body)).toEqual([
+    { sendMail: false },
+    { isCanceled: false },
+  ]);
 });
 
 test("cancel of an already canceled event is a clear no-change error", async () => {
@@ -395,7 +405,7 @@ test("cancel of an already canceled event is a clear no-change error", async () 
   expect(writes()).toHaveLength(0);
 });
 
-test("update clearing all admins previews [7] to [] and puts adminIds []", async () => {
+test("update clearing all admins previews [7] to [] and patches adminIds []", async () => {
   const { client, calls } = await ready([event(), event(), event()]);
 
   const p = await plan(client, "ct_update_event", {
@@ -407,11 +417,14 @@ test("update clearing all admins previews [7] to [] and puts adminIds []", async
 
   expect(p.preview.changes[0]?.fields).toEqual({
     adminIds: { before: [7], after: [] },
-    note: { before: "Stühle mitbringen", after: "Erntedank 🌾 – bitte Körbe" },
+    description: {
+      before: "Stühle mitbringen",
+      after: "Erntedank 🌾 – bitte Körbe",
+    },
   });
   expect(calls[2]?.body).toEqual({
     adminIds: [],
-    note: "Erntedank 🌾 – bitte Körbe",
+    description: "Erntedank 🌾 – bitte Körbe",
   });
 });
 

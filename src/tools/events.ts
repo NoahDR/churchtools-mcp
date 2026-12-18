@@ -309,7 +309,7 @@ export function registerEventTools(
     {
       title: "Plan a change to a ChurchTools event",
       description:
-        "Writes nothing: returns a plan that changes whether the event is canceled, its note or its admins; ChurchTools takes no other event field here. Only fields whose value changes are sent.",
+        "Writes nothing: returns a plan that changes whether the event is canceled, its note or its admins; ChurchTools takes no other event field here. Only fields whose value changes are sent (PATCH); canceling is a separate cancel request that emails nobody.",
       inputSchema: z.strictObject({
         eventId,
         isCanceled: z.boolean().optional().describe("true cancels the event"),
@@ -326,9 +326,9 @@ export function registerEventTools(
       }),
       annotations: plan,
     },
-    ({ eventId, ...changes }) =>
+    ({ eventId, isCanceled, note, adminIds }) =>
       toolResult(async () => {
-        if (Object.values(changes).every((value) => value === undefined)) {
+        if ([isCanceled, note, adminIds].every((v) => v === undefined)) {
           throw new Error(
             "Name at least one change: isCanceled, note or adminIds",
           );
@@ -336,13 +336,31 @@ export function registerEventTools(
         const path = `/events/${eventId}`;
         const { guard, before } = await readGuarded(session, path);
         const event = label(eventId, parse(storedEvent, before, path));
-        const body = changedOnly(before, changes);
-        if (Object.keys(body).length === 0) {
+        // PATCH keeps omitted fields; `note` is only an alias of `description` there,
+        // and it can reopen an event but not cancel one: that is POST .../cancel.
+        const { isCanceled: cancel, ...body } = changedOnly(before, {
+          isCanceled,
+          description: note,
+          adminIds,
+        });
+        const changes: Change[] = [];
+        if (cancel === false) body.isCanceled = false;
+        if (Object.keys(body).length > 0) {
+          changes.push({ method: "PATCH", path, body, before });
+        }
+        if (cancel === true) {
+          changes.push({
+            method: "POST",
+            path: `${path}/cancel`,
+            body: { sendMail: false },
+          });
+        }
+        if (changes.length === 0) {
           throw new Error(`No change: ${event} already has these values`);
         }
         return plans.createPlan({
-          summary: `Update ${event}`,
-          changes: [{ method: "PUT", path, body, before }],
+          summary: `${cancel === true ? "Cancel" : "Update"} ${event}`,
+          changes,
           guards: [guard],
         });
       }),

@@ -53,7 +53,7 @@ const gathering = {
   id: 12,
   guid: "g-12",
   name: "Sunday gathering",
-  description: "",
+  description: "Bring chairs",
   startDate: "2026-10-11T08:00:00Z",
   endDate: "2026-10-11T09:30:00Z",
   isCanceled: false,
@@ -510,7 +510,7 @@ test.each(everyTool)(
 
 // ct_update_event
 
-test("update event previews before and after of the changed fields only, names the event and writes nothing", async () => {
+test("update event previews a patch of the changed fields only, then a cancel request, and writes nothing", async () => {
   const { client, requests } = await ready([event()]);
 
   const p = await plan(client, "ct_update_event", {
@@ -521,26 +521,28 @@ test("update event previews before and after of the changed fields only, names t
   });
 
   expect(p.preview.summary).toBe(
-    "Update event 12 (Sunday gathering on 2026-10-11T08:00:00Z)",
+    "Cancel event 12 (Sunday gathering on 2026-10-11T08:00:00Z)",
   );
   expect(p.preview.changes).toEqual([
     {
-      method: "PUT",
+      method: "PATCH",
       path: "/events/12",
-      fields: {
-        adminIds: { before: [7], after: [7, 9] },
-        isCanceled: { before: false, after: true },
-      },
+      fields: { adminIds: { before: [7], after: [7, 9] } },
+    },
+    {
+      method: "POST",
+      path: "/events/12/cancel",
+      fields: { sendMail: { after: false } },
     },
   ]);
   expect(requests()).toEqual([`GET ${eventPath}`]);
 });
 
-test("executing an event update re-reads the event, then puts exactly the previewed fields", async () => {
+test("executing an event update re-reads the event, then patches exactly the previewed fields", async () => {
   const { client, calls, requests } = await ready([
     event(),
     event(),
-    event({ ...gathering, note: null }),
+    event({ ...gathering, description: null, note: null }),
   ]);
   const p = await plan(client, "ct_update_event", { eventId: 12, note: null });
 
@@ -549,12 +551,31 @@ test("executing an event update re-reads the event, then puts exactly the previe
   expect(requests()).toEqual([
     `GET ${eventPath}`,
     `GET ${eventPath}`,
-    `PUT ${eventPath}`,
+    `PATCH ${eventPath}`,
   ]);
-  expect(calls[2]?.body).toEqual({ note: null });
+  expect(calls[2]?.body).toEqual({ description: null });
   expect(p.preview.changes[0]?.fields).toEqual({
-    note: { before: "Bring chairs", after: null },
+    description: { before: "Bring chairs", after: null },
   });
+});
+
+test("an event update never sends PUT to the event", async () => {
+  const canceled = { ...gathering, isCanceled: true };
+  const { client, requests } = await ready([
+    event(canceled),
+    event(canceled),
+    event({ ...canceled, isCanceled: false, adminIds: [] }),
+  ]);
+  const p = await plan(client, "ct_update_event", {
+    eventId: 12,
+    isCanceled: false,
+    adminIds: [],
+  });
+
+  await ok(client, "ct_execute_plan", { token: p.token });
+
+  expect(requests().filter((r) => r.startsWith("PUT"))).toEqual([]);
+  expect(requests().at(-1)).toBe(`PATCH ${eventPath}`);
 });
 
 test("an event whose assignments changed since the preview aborts the update with zero writes", async () => {
@@ -588,7 +609,7 @@ test("an event update that changes nothing is a clear error and makes no plan", 
   expect(text).not.toContain("token");
 });
 
-test("update event names a field it does not take, as PUT takes only isCanceled, note and adminIds", async () => {
+test("update event names a field it does not take, as it takes only isCanceled, note and adminIds", async () => {
   const { client } = await ready([]);
 
   const text = await fails(client, "ct_update_event", {

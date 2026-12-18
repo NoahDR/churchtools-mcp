@@ -59,7 +59,7 @@ export function registerModernServiceTools(
         "Lists the persons ChurchTools considers possible for one service of one event.",
       input: z.object({ eventId, serviceId }),
       path: (a) =>
-        `/events/${S(a.eventId)}/services/${S(a.serviceId)}/possiblepersons`,
+        `/events/${S(a.eventId)}/services/${S(a.serviceId)}/candidates`,
       key: "persons",
     },
     {

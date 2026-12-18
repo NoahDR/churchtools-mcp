@@ -45,6 +45,12 @@ code relies on: when a live case fails, fix the fact here and the code that reli
   `only_future` (events from midnight today on), not by a date range. `ct_list_person_service_requests`
   sends it when its range starts today or later and filters the day range on `event.startDate` itself.
   Each record carries `serviceName`, so no `/services` read is needed there.
+- **Event update.** `PUT /events/{eventId}` is deprecated (ChurchTools mail 2026-12-16) and clears
+  `description` and `isCanceled` when they are left out. `PATCH /events/{eventId}` keeps omitted fields,
+  takes `description` (`note` is only its alias) and `adminIds`, and accepts `isCanceled: false` only:
+  canceling is `POST /events/{eventId}/cancel` with `{ sendMail }`, which answers 204.
+- **Service candidates.** `GET /events/{eventId}/services/{serviceId}/possiblepersons` is a deprecated
+  alias of `.../candidates`, same answer.
 - **Event services.** `DELETE /events/{eventId}/eventservices/{eventServiceId}` removes the service slot
   itself. To free an assignment, decline it: `POST /events/{eventId}/servicerequests/{eventServiceId}/decline`.
 - **Event service path.** In `PUT /events/{eventId}/eventservices/{serviceId}` the last parameter is the
