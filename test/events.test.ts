@@ -1068,3 +1068,106 @@ test.each([
     expect(text).not.toContain("token");
   },
 );
+
+// ct_list_event_templates and ct_create_event
+
+const templates = () =>
+  json({
+    data: [
+      { id: 4, name: "Gottesdienst", calendarId: 3, sortKey: 1 },
+      { id: 5, name: "Ohne Kalender", calendarId: null, sortKey: 2 },
+    ],
+  });
+const newEvent = {
+  title: "Lobpreisabend",
+  startDate: "2026-12-20T18:00:00Z",
+  endDate: "2026-12-20T20:00:00Z",
+};
+
+test("list event templates shows id, name and calendar, without empty fields", async () => {
+  const { client, requests } = await ready([templates()]);
+
+  expect(await ok(client, "ct_list_event_templates")).toEqual({
+    templates: [
+      { id: 4, name: "Gottesdienst", calendarId: 3 },
+      { id: 5, name: "Ohne Kalender" },
+    ],
+  });
+  expect(requests()).toEqual([`GET ${api}/eventtemplates`]);
+});
+
+test("create event from a template posts one appointment with one event in the template's calendar", async () => {
+  const { client, calls, requests } = await ready([
+    templates(),
+    json({ data: { id: 99 } }, { status: 201 }),
+  ]);
+
+  const p = await plan(client, "ct_create_event", {
+    ...newEvent,
+    eventTemplateId: 4,
+    description: "Bitte Snacks",
+    services: [{ serviceId: 30, count: 2 }],
+  });
+  expect(requests()).toEqual([`GET ${api}/eventtemplates`]);
+  await ok(client, "ct_execute_plan", { token: p.token });
+
+  expect(p.preview.summary).toBe(
+    "Create event Lobpreisabend on 2026-12-20T18:00:00Z in calendar 3 from template Gottesdienst",
+  );
+  expect(requests()[1]).toBe(`POST ${api}/calendars/3/appointments`);
+  expect(calls[1]?.body).toEqual({
+    calendarId: 3,
+    ...newEvent,
+    isInternal: false,
+    events: [
+      {
+        startDate: newEvent.startDate,
+        eventTemplateId: 4,
+        description: "Bitte Snacks",
+        services: [{ serviceId: 30, count: 2 }],
+      },
+    ],
+  });
+});
+
+test("create event without a template needs calendarId and reads nothing", async () => {
+  const { client, calls, requests } = await ready([
+    json({ data: { id: 99 } }, { status: 201 }),
+  ]);
+
+  const text = await fails(client, "ct_create_event", newEvent);
+  expect(text).toContain("calendarId");
+
+  const p = await plan(client, "ct_create_event", {
+    ...newEvent,
+    calendarId: 8,
+  });
+  await ok(client, "ct_execute_plan", { token: p.token });
+  expect(requests()).toEqual([`POST ${api}/calendars/8/appointments`]);
+  expect(calls[0]?.body).toMatchObject({
+    calendarId: 8,
+    events: [{ startDate: newEvent.startDate }],
+  });
+});
+
+test("create event refuses an unknown template, a template without calendar and an end before the start", async () => {
+  const { client, writes } = await ready([templates(), templates()]);
+
+  expect(
+    await fails(client, "ct_create_event", {
+      ...newEvent,
+      eventTemplateId: 77,
+    }),
+  ).toContain("no event template 77");
+  expect(
+    await fails(client, "ct_create_event", { ...newEvent, eventTemplateId: 5 }),
+  ).toContain("has no calendar");
+  expect(
+    await fails(client, "ct_create_event", {
+      ...newEvent,
+      calendarId: 3,
+      endDate: newEvent.startDate,
+    }),
+  ).toContain("endDate must be after startDate");
+  expect(writes()).toHaveLength(0);
+});

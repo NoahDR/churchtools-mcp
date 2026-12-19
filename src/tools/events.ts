@@ -64,6 +64,15 @@ const service = z.object({
   serviceGroupId: z.number().nullish(),
 });
 const serviceGroup = z.object({ id: z.number(), name: z.string().nullish() });
+/** A template as GET /eventtemplates lists it; the list shows these fields only. */
+const eventTemplate = z.object({
+  id: z.number(),
+  name: z.string().nullish(),
+  calendarId: z.number().nullish(),
+});
+const utcTime = z.iso
+  .datetime({ precision: 0 })
+  .describe("YYYY-MM-DDTHH:mm:ssZ in UTC");
 
 /** "event 12 (Sunday gathering on 2026-10-11T08:00:00Z)", or "event 12" without a name. */
 function label(
@@ -300,6 +309,144 @@ export function registerEventTools(
                 ? undefined
                 : groupNames.get(s.serviceGroupId),
           })),
+        };
+      }),
+  );
+
+  server.registerTool(
+    "ct_list_event_templates",
+    {
+      title: "List ChurchTools event templates",
+      description:
+        "Lists the event templates with id, name and the calendar each belongs to; ct_create_event takes the id.",
+      annotations: read,
+    },
+    () =>
+      toolResult(async () => {
+        const path = "/eventtemplates";
+        return {
+          templates: parseList(eventTemplate, await get(path), path).data.map(
+            withoutNulls,
+          ),
+        };
+      }),
+  );
+
+  server.registerTool(
+    "ct_create_event",
+    {
+      title: "Plan a new ChurchTools event",
+      description:
+        "Writes nothing: returns a plan that creates one event (service planning) with its calendar appointment. ChurchTools has no event create of its own: the event is made with an appointment, and deleting that appointment deletes the event. With eventTemplateId (ct_list_event_templates) the template's services and agenda apply and its calendar is the default.",
+      inputSchema: z
+        .strictObject({
+          title: z
+            .string()
+            .trim()
+            .min(1, "must not be blank")
+            .describe("The event's and appointment's title"),
+          startDate: utcTime,
+          endDate: utcTime,
+          eventTemplateId: id
+            .optional()
+            .describe("The event template's id (ct_list_event_templates)"),
+          calendarId: id
+            .optional()
+            .describe(
+              "The calendar's id (ct_list_calendars); without it, the template's calendar",
+            ),
+          description: z
+            .string()
+            .max(4000)
+            .optional()
+            .describe("The event's note, up to 4000 characters"),
+          adminIds: z
+            .array(id)
+            .optional()
+            .describe("The person ids of the event's admins"),
+          services: z
+            .array(
+              z.strictObject({
+                serviceId: id.describe("The service's id (ct_list_services)"),
+                count: z.number().int().min(0).max(100),
+              }),
+            )
+            .optional()
+            .describe("How many people each service needs, 0-100"),
+          isInternal: z
+            .boolean()
+            .default(false)
+            .describe(
+              "true only when the appointment is visible exclusively to signed-in users",
+            ),
+        })
+        .refine(
+          ({ startDate, endDate }) => startDate < endDate,
+          "endDate must be after startDate",
+        ),
+      annotations: plan,
+    },
+    ({
+      title,
+      startDate,
+      endDate,
+      eventTemplateId,
+      calendarId,
+      isInternal,
+      ...event
+    }) =>
+      toolResult(async () => {
+        let template: z.infer<typeof eventTemplate> | undefined;
+        if (eventTemplateId !== undefined) {
+          const path = "/eventtemplates";
+          const { data } = parseList(eventTemplate, await get(path), path);
+          template = data.find((t) => t.id === eventTemplateId);
+          if (!template) {
+            throw new Error(
+              `There is no event template ${eventTemplateId}; ct_list_event_templates lists them`,
+            );
+          }
+        } else {
+          // Nothing to read first, but a plan needs a ready session like every other tool.
+          await session.use(() => Promise.resolve());
+        }
+        const calendar = calendarId ?? template?.calendarId;
+        if (calendar == null) {
+          throw new Error(
+            eventTemplateId === undefined
+              ? "Give calendarId (ct_list_calendars) or an eventTemplateId whose template has a calendar"
+              : `Event template ${eventTemplateId} has no calendar: give calendarId (ct_list_calendars)`,
+          );
+        }
+        const from = template
+          ? ` from template ${template.name ?? eventTemplateId}`
+          : "";
+        const { token, preview } = plans.createPlan({
+          summary: `Create event ${title} on ${startDate} in calendar ${calendar}${from}`,
+          changes: [
+            {
+              method: "POST",
+              path: `/calendars/${calendar}/appointments`,
+              body: {
+                calendarId: calendar,
+                title,
+                startDate,
+                endDate,
+                isInternal,
+                events: [
+                  withoutNulls({ startDate, eventTemplateId, ...event }),
+                ],
+              },
+            },
+          ],
+          guards: [],
+        });
+        return {
+          token,
+          preview: {
+            ...preview,
+            note: "ChurchTools creates an event only with a calendar appointment: this plan creates the appointment with one event. Deleting the appointment deletes the event; ct_list_events shows the new event's id.",
+          },
         };
       }),
   );

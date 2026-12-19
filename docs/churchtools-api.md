@@ -40,7 +40,8 @@ code relies on: when a live case fails, fix the fact here and the code that reli
   aliases (`caption`, `information`, ...).
 - **Event create.** Events have no `POST`. An appointment creates them from a template of its calendar
   (`GET /eventtemplates`): `events: [{ eventTemplateId, startDate }]` in the appointment's create body,
-  which `ct_create_appointment` takes in `fields`. Deleting the appointment deletes its events.
+  which `ct_create_appointment` takes in `fields`. `ct_create_event` builds that body for one event. Deleting
+  the appointment deletes its events.
 - **A person's service requests.** `GET /persons/{personId}/servicerequests` filters only by
   `only_future` (events from midnight today on), not by a date range. `ct_list_person_service_requests`
   sends it when its range starts today or later and filters the day range on `event.startDate` itself.
