@@ -9,6 +9,18 @@ const publicUrl = required
   )
   .transform((url) => url.replace(/\/+$/, ""));
 
+// Opt in to one exact ChatGPT callback, never a hostname or wildcard.
+const chatgptRedirectUri = z
+  .string()
+  .refine(
+    (uri) =>
+      uri === uri.trim() &&
+      /^https:\/\/chatgpt\.com\/(?:connector_platform_oauth_redirect|connector\/oauth\/[A-Za-z0-9_-]+)$/.test(
+        uri,
+      ),
+    "must be the exact HTTPS OAuth callback shown by ChatGPT",
+  );
+
 const bool = (fallback: boolean) =>
   z
     .enum(["true", "false"], "must be true or false")
@@ -18,6 +30,7 @@ const bool = (fallback: boolean) =>
 const envSchema = z.object({
   PUBLIC_URL: publicUrl,
   OAUTH_CLIENT_ID: required,
+  OAUTH_CHATGPT_REDIRECT_URI: chatgptRedirectUri.optional(),
   OAUTH_CLIENT_SECRET: required.refine(
     (secret) => Buffer.byteLength(secret) >= 32,
     "must be at least 32 bytes",

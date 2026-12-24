@@ -40,6 +40,21 @@ test.each([
   ["PUBLIC_URL", "https://mcp.example.org/path"],
   ["PUBLIC_URL", "https://user:pw@mcp.example.org"],
   ["OAUTH_CLIENT_ID", ""],
+  ["OAUTH_CHATGPT_REDIRECT_URI", ""],
+  ["OAUTH_CHATGPT_REDIRECT_URI", "http://chatgpt.com/connector/oauth/expected"],
+  [
+    "OAUTH_CHATGPT_REDIRECT_URI",
+    "https://chatgpt.com.example/connector/oauth/expected",
+  ],
+  ["OAUTH_CHATGPT_REDIRECT_URI", "https://chatgpt.com/connector/oauth/*"],
+  [
+    "OAUTH_CHATGPT_REDIRECT_URI",
+    "https://chatgpt.com/connector/oauth/expected?x=1",
+  ],
+  [
+    "OAUTH_CHATGPT_REDIRECT_URI",
+    "https://chatgpt.com/connector/oauth/expected\n",
+  ],
   ["OAUTH_CLIENT_SECRET", "short"],
   ["GITHUB_CLIENT_ID", undefined],
   ["GITHUB_CLIENT_SECRET", " "],

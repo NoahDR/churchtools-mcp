@@ -19,11 +19,11 @@ import { type Claims, signJwt, verifyJwt } from "./jwt.js";
 
 export type Audit = (event: Record<string, string | number | boolean>) => void;
 
-/** Claude's callbacks: the only places an authorization code may be sent to. */
-const redirectUris = new Set([
+/** Existing Claude callbacks stay available without any new configuration. */
+const claudeRedirectUris = [
   "https://claude.ai/api/mcp/auth_callback",
   "https://claude.com/api/mcp/auth_callback",
-]);
+];
 const accessSeconds = 10 * 60;
 const refreshSeconds = 30 * 24 * 60 * 60;
 const codeSeconds = 60;
@@ -71,6 +71,10 @@ export function createOAuth({
   const issuer = config.PUBLIC_URL;
   const resource = `${issuer}/mcp`;
   const githubRedirect = `${issuer}/oauth/github/callback`;
+  const redirectUris = new Set(claudeRedirectUris);
+  if (config.OAUTH_CHATGPT_REDIRECT_URI !== undefined) {
+    redirectUris.add(config.OAUTH_CHATGPT_REDIRECT_URI);
+  }
   /** Consent given, GitHub login pending, by the state sent to GitHub. */
   const pending = new Map<
     string,
@@ -203,7 +207,7 @@ export function createOAuth({
     const response = page(
       "Zugriff freigeben",
       `<h1>Zugriff freigeben?</h1>
-<p><strong>Claude</strong> möchte auf deine ChurchTools-Daten zugreifen.</p>
+<p><strong>${request.redirectUri === config.OAUTH_CHATGPT_REDIRECT_URI ? "ChatGPT" : "Claude"}</strong> möchte auf deine ChurchTools-Daten zugreifen.</p>
 <p>Rückkehr nach: <code>${escapeHtml(request.redirectUri)}</code></p>
 <form method="post" action="/authorize">${hidden}<button type="submit">Weiter mit GitHub</button></form>
 <p>Nicht du? Schließe diese Seite.</p>`,
