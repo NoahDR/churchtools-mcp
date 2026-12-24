@@ -137,6 +137,63 @@ test.each([
   expect(response.headers.getSetCookie()).toEqual([]);
 });
 
+const chatgptCallback = "https://chatgpt.com/connector/oauth/expected-client_1";
+const chatgptStableCallback =
+  "https://chatgpt.com/connector_platform_oauth_redirect";
+
+test.each([chatgptCallback, chatgptStableCallback])(
+  "accepts the exact ChatGPT callback only after opt-in: %s",
+  async (uri) => {
+    const params = authorizeParams({ redirect_uri: uri });
+    const path = `/authorize?${new URLSearchParams(params)}`;
+    const defaultResponse = await makeApp().send(path);
+    expect(defaultResponse.status).toBe(400);
+    expect(defaultResponse.headers.has("location")).toBe(false);
+
+    const app = makeApp(
+      { OAUTH_CHATGPT_REDIRECT_URI: uri },
+      ...githubAnswers(),
+    );
+    const consent = await app.send(path);
+    expect(consent.status).toBe(200);
+    expect(await consent.text()).toContain("<strong>ChatGPT</strong>");
+    const returned = await loginAs(app, params);
+    const redirect = new URL(returned.headers.get("location") ?? "");
+    expect(`${redirect.origin}${redirect.pathname}`).toBe(uri);
+    expect(redirect.searchParams.get("state")).toBe("client-state");
+
+    const token = await exchange(app, {
+      grant_type: "authorization_code",
+      code: codeOf(returned),
+      redirect_uri: uri,
+      code_verifier: verifier,
+      resource: `${publicUrl}/mcp`,
+    });
+    expect(token.status).toBe(200);
+    expect((await jsonOf(token)).token_type).toBe("Bearer");
+  },
+);
+
+test("ChatGPT opt-in keeps Claude and does not allow other callbacks", async () => {
+  const app = makeApp({ OAUTH_CHATGPT_REDIRECT_URI: chatgptCallback });
+
+  for (const uri of [callback, "https://claude.com/api/mcp/auth_callback"]) {
+    const consent = await app.send(
+      `/authorize?${new URLSearchParams(authorizeParams({ redirect_uri: uri }))}`,
+    );
+    expect(consent.status).toBe(200);
+    expect(await consent.text()).toContain("<strong>Claude</strong>");
+  }
+
+  for (const uri of [chatgptStableCallback, `${chatgptCallback}-different`]) {
+    const denied = await app.send(
+      `/authorize?${new URLSearchParams(authorizeParams({ redirect_uri: uri }))}`,
+    );
+    expect(denied.status).toBe(400);
+    expect(denied.headers.has("location")).toBe(false);
+  }
+});
+
 test("claude.com is an allowed callback as well", async () => {
   const uri = "https://claude.com/api/mcp/auth_callback";
   const app = makeApp({}, ...githubAnswers());

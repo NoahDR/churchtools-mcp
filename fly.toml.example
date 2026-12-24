@@ -4,11 +4,13 @@ primary_region = "fra"
 [build]
   dockerfile = "Dockerfile"
 
-# Not secret. The secrets (CT_URL, CT_LOGIN_TOKEN, OAUTH_*, GITHUB_*, ALLOWED_GITHUB_IDS, JWT_SECRET)
+# Not secret. The secrets (CT_URL, CT_LOGIN_TOKEN, OAUTH_CLIENT_ID, OAUTH_CLIENT_SECRET, GITHUB_*, ALLOWED_GITHUB_IDS, JWT_SECRET)
 # are set with `fly secrets set`: see docs/remote.md.
 [env]
   PORT = "8080"
   PUBLIC_URL = "https://<deine-app>.fly.dev"
+  # Optional: exact ChatGPT OAuth callback shown during setup (see docs/remote.md).
+  # OAUTH_CHATGPT_REDIRECT_URI = "https://chatgpt.com/connector/oauth/<callback-id>"
   CT_READONLY = "true"
   CT_REMOTE_GENERIC_API = "false"
 

@@ -15,8 +15,9 @@ Claude ──HTTPS──▶ Fly.io (fra, 1 Maschine, 256 MB) ──HTTPS + Login
 
 - **Wer darf rein?** Nur GitHub-Konten aus `ALLOWED_GITHUB_IDS` (numerische ID, nicht der Name). Der Login läuft
   über eine GitHub-OAuth-App; das GitHub-Token wird nach dem Lesen der ID verworfen.
-- **Keine Client-Registrierung.** Es gibt genau einen Client (`OAUTH_CLIENT_ID`/`OAUTH_CLIENT_SECRET`) und zwei
+- **Keine Client-Registrierung.** Es gibt genau einen Client (`OAUTH_CLIENT_ID`/`OAUTH_CLIENT_SECRET`) und standardmäßig zwei
   erlaubte Rücksprung-Adressen (`https://claude.ai/api/mcp/auth_callback`, `https://claude.com/api/mcp/auth_callback`).
+  Optional lässt `OAUTH_CHATGPT_REDIRECT_URI` genau eine explizit konfigurierte ChatGPT-Adresse zu.
   PKCE (S256) ist Pflicht, der `resource`-Parameter muss `${PUBLIC_URL}/mcp` sein.
 - **Tokens.** JWT HS256 mit `JWT_SECRET`, Zielgruppe `${PUBLIC_URL}/mcp`. Access-Token 10 Minuten, Refresh-Token
   30 Tage mit Rotation. Bei jedem Refresh werden Allowlist und `TOKEN_EPOCH` neu geprüft. Auth-Codes gelten 60
@@ -50,6 +51,25 @@ Claude ──HTTPS──▶ Fly.io (fra, 1 Maschine, 256 MB) ──HTTPS + Login
 
 `PUBLIC_URL` und `PORT` stehen in `fly.toml`, denn sie sind nicht geheim. Bei einer eigenen Domain `PUBLIC_URL`
 dort ändern.
+
+## Optional: ChatGPT als weiterer MCP-Client
+
+Nur aktivieren, wenn der gewählte ChatGPT-Workspace eigene MCP-Server zulässt und die dafür vorgesehenen
+ChurchTools-Daten dort verarbeitet werden dürfen. Zuerst eine getrennte Testinstanz mit fiktiven Daten verwenden.
+`CT_READONLY=true` und `CT_REMOTE_GENERIC_API=false` beibehalten: Nur-Lese-Zugriff verhindert Änderungen,
+aber nicht die Weitergabe von Daten an den verbundenen Client.
+
+1. In ChatGPT Web unter **Plugins → + → Benutzerdefinierten MCP-Server hinzufügen** die URL
+   `${PUBLIC_URL}/mcp` und OAuth wählen. Für die manuelle Client-Konfiguration `OAUTH_CLIENT_ID` und
+   `OAUTH_CLIENT_SECRET` verwenden, nicht die GitHub-Zugangsdaten.
+2. Die exakte ChatGPT-Callback-URL als `OAUTH_CHATGPT_REDIRECT_URI` im nicht geheimen `[env]`-Block von
+   `fly.toml` hinterlegen. Verwende die von ChatGPT angezeigte URL, keine Wildcards, Parameter oder Platzhalter.
+   Den Callback der GitHub OAuth App unverändert lassen.
+3. Nach einem bewusst freigegebenen Deploy der Testinstanz die Anmeldung über GitHub prüfen. Die
+   Einwilligungsseite muss **ChatGPT** und die exakte Rücksprung-Adresse zeigen.
+
+Ohne die Einstellung bleiben nur die bestehenden Claude-Callbacks zulässig.
+[ChatGPT OAuth-Dokumentation](https://developers.openai.com/plugins/build/auth#redirect-url)
 
 ## Einrichten
 
