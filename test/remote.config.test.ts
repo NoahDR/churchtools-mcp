@@ -17,9 +17,20 @@ test("a complete environment yields the settings with safe defaults", () => {
     TOKEN_EPOCH: "1",
     CT_READONLY: true,
     CT_REMOTE_GENERIC_API: false,
+    OAUTH_ENABLE_GROK_REDIRECTS: false,
     PORT: 8080,
   });
   expect(result.ok && [...result.config.ALLOWED_GITHUB_IDS]).toEqual(["1001"]);
+});
+
+test.each(["true", "false"])("Grok callback opt-in accepts %s", (value) => {
+  const result = readRemoteConfig({
+    ...remoteEnv,
+    OAUTH_ENABLE_GROK_REDIRECTS: value,
+  });
+  expect(result.ok && result.config.OAUTH_ENABLE_GROK_REDIRECTS).toBe(
+    value === "true",
+  );
 });
 
 test("a list of ids is split and trimmed", () => {
@@ -65,6 +76,9 @@ test.each([
   ["JWT_SECRET", undefined],
   ["TOKEN_EPOCH", "abc"],
   ["CT_READONLY", "yes"],
+  ["OAUTH_ENABLE_GROK_REDIRECTS", "yes"],
+  ["OAUTH_ENABLE_GROK_REDIRECTS", "1"],
+  ["OAUTH_ENABLE_GROK_REDIRECTS", ""],
   ["CT_REMOTE_GENERIC_API", "1"],
   ["PORT", "0"],
   ["PORT", "http"],

@@ -259,6 +259,93 @@ test("extra HTTPS callback is opt-in and still requires GitHub, PKCE and static 
   }
 });
 
+const grokCallbacks = [
+  "https://www.cursor.com/bot/mcp/oauth/callback",
+  "https://www.cursor.com/agents/mcp/oauth/callback",
+  "https://grok.com/connectors-oauth-exchange-code/",
+];
+
+test.each(grokCallbacks)(
+  "Grok opt-in enables the exact callback with a complete mocked login: %s",
+  async (uri) => {
+    const params = authorizeParams({ redirect_uri: uri });
+    const path = `/authorize?${new URLSearchParams(params)}`;
+    for (const app of [
+      makeApp(),
+      makeApp({ OAUTH_ENABLE_GROK_REDIRECTS: "false" }),
+    ]) {
+      const denied = await app.send(path);
+      expect(denied.status).toBe(400);
+      expect(denied.headers.has("location")).toBe(false);
+    }
+    const app = makeApp(
+      { OAUTH_ENABLE_GROK_REDIRECTS: "true" },
+      ...githubAnswers(),
+    );
+    const consent = await app.send(path);
+    expect(consent.status).toBe(200);
+    expect(await consent.text()).toContain(
+      "<strong>Grok Bot / Cursor</strong>",
+    );
+    const returned = await loginAs(app, params);
+    const redirect = new URL(returned.headers.get("location") ?? "");
+    expect(redirect.origin + redirect.pathname).toBe(uri);
+    expect(redirect.searchParams.get("state")).toBe("client-state");
+    const result = await exchange(app, {
+      grant_type: "authorization_code",
+      code: codeOf(returned),
+      redirect_uri: uri,
+      code_verifier: verifier,
+      resource: `${publicUrl}/mcp`,
+    });
+    expect(result.status).toBe(200);
+    expect(
+      (
+        await rpc(app, (await jsonOf(result)).access_token as string, {
+          method: "tools/list",
+        })
+      ).status,
+    ).toBe(200);
+  },
+);
+
+test("Grok opt-in preserves explicit legacy callbacks and only enables the three exact vendor URLs", async () => {
+  const custom = "https://trusted.example/oauth/callback";
+  const app = makeApp({
+    OAUTH_ENABLE_GROK_REDIRECTS: "true",
+    OAUTH_EXTRA_REDIRECT_URI: custom,
+    OAUTH_CHATGPT_REDIRECT_URI: chatgptCallback,
+  });
+  for (const uri of [
+    ...grokCallbacks,
+    callback,
+    "https://claude.com/api/mcp/auth_callback",
+    chatgptCallback,
+    custom,
+  ]) {
+    const response = await app.send(
+      `/authorize?${new URLSearchParams(authorizeParams({ redirect_uri: uri }))}`,
+    );
+    expect(response.status).toBe(200);
+  }
+  for (const uri of [
+    "http://localhost:8787/callback",
+    "http://127.0.0.1:8787/callback",
+    "cursor://anysphere.cursor-mcp/oauth/callback",
+    `${grokCallbacks[0]}/`,
+    `${grokCallbacks[1]}?x=1`,
+    "https://grok.com/connectors-oauth-exchange-code",
+    "https://www.cursor.com/other",
+    "https://grok.com.evil.example/connectors-oauth-exchange-code/",
+  ]) {
+    const response = await app.send(
+      `/authorize?${new URLSearchParams(authorizeParams({ redirect_uri: uri }))}`,
+    );
+    expect(response.status).toBe(400);
+    expect(response.headers.has("location")).toBe(false);
+  }
+});
+
 test("claude.com is an allowed callback as well", async () => {
   const uri = "https://claude.com/api/mcp/auth_callback";
   const app = makeApp({}, ...githubAnswers());

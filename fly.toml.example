@@ -13,6 +13,8 @@ primary_region = "fra"
   # OAUTH_CHATGPT_REDIRECT_URI = "https://chatgpt.com/connector/oauth/<callback-id>"
   # Optional: exact additional HTTPS callback from a trusted MCP client (e.g. Grok Bot).
   # OAUTH_EXTRA_REDIRECT_URI = "https://<trusted-client>/<exact-callback>"
+  # Optional: enable exactly the three published HTTPS callbacks for Grok Bot / Cursor.
+  # OAUTH_ENABLE_GROK_REDIRECTS = "true"
   CT_READONLY = "true"
   CT_REMOTE_GENERIC_API = "false"
 

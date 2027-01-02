@@ -24,6 +24,12 @@ const claudeRedirectUris = [
   "https://claude.ai/api/mcp/auth_callback",
   "https://claude.com/api/mcp/auth_callback",
 ];
+/** HTTPS callbacks published by the Grok/Cursor client; opt in as a group. */
+const grokRedirectUris = [
+  "https://www.cursor.com/bot/mcp/oauth/callback",
+  "https://www.cursor.com/agents/mcp/oauth/callback",
+  "https://grok.com/connectors-oauth-exchange-code/",
+];
 const accessSeconds = 10 * 60;
 const refreshSeconds = 30 * 24 * 60 * 60;
 const codeSeconds = 60;
@@ -77,6 +83,9 @@ export function createOAuth({
   }
   if (config.OAUTH_EXTRA_REDIRECT_URI !== undefined) {
     redirectUris.add(config.OAUTH_EXTRA_REDIRECT_URI);
+  }
+  if (config.OAUTH_ENABLE_GROK_REDIRECTS) {
+    for (const uri of grokRedirectUris) redirectUris.add(uri);
   }
   /** Consent given, GitHub login pending, by the state sent to GitHub. */
   const pending = new Map<
@@ -210,7 +219,7 @@ export function createOAuth({
     const response = page(
       "Zugriff freigeben",
       `<h1>Zugriff freigeben?</h1>
-<p><strong>${request.redirectUri === config.OAUTH_CHATGPT_REDIRECT_URI ? "ChatGPT" : claudeRedirectUris.includes(request.redirectUri) ? "Claude" : "Weiterer MCP-Client"}</strong> möchte auf deine ChurchTools-Daten zugreifen.</p>
+<p><strong>${request.redirectUri === config.OAUTH_CHATGPT_REDIRECT_URI ? "ChatGPT" : claudeRedirectUris.includes(request.redirectUri) ? "Claude" : config.OAUTH_ENABLE_GROK_REDIRECTS && grokRedirectUris.includes(request.redirectUri) ? "Grok Bot / Cursor" : "Weiterer MCP-Client"}</strong> möchte auf deine ChurchTools-Daten zugreifen.</p>
 <p>Rückkehr nach: <code>${escapeHtml(request.redirectUri)}</code></p>
 <form method="post" action="/authorize">${hidden}<button type="submit">Weiter mit GitHub</button></form>
 <p>Nicht du? Schließe diese Seite.</p>`,
