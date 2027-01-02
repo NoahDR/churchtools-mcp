@@ -72,6 +72,36 @@ test.each([
   expect(errorOf({ ...remoteEnv, [name]: value })).toContain(name);
 });
 
+test.each([
+  "https://www.cursor.com/bot/mcp/oauth/callback",
+  "https://www.cursor.com/agents/mcp/oauth/callback",
+  "https://grok.com/connectors-oauth-exchange-code/",
+])("accepts one exact extra HTTPS callback: %s", (uri) => {
+  const result = readRemoteConfig({
+    ...remoteEnv,
+    OAUTH_EXTRA_REDIRECT_URI: uri,
+  });
+  expect(result.ok && result.config.OAUTH_EXTRA_REDIRECT_URI).toBe(uri);
+});
+
+test.each([
+  "",
+  "http://www.cursor.com/bot/mcp/oauth/callback",
+  "cursor://anysphere.cursor-mcp/oauth/callback",
+  "https://www.cursor.com/bot/mcp/oauth/*",
+  "https://www.cursor.com/bot/mcp/oauth/callback?x=1",
+  "https://www.cursor.com/bot/mcp/oauth/callback#fragment",
+  "https://user:pw@www.cursor.com/callback",
+  "https://www.cursor.com/callback\n",
+  "https://www.cursor.com/callback ",
+  "https://www.cursor.com/a/../callback",
+  "https://WWW.cursor.com/callback",
+])("refuses an unsafe or noncanonical extra callback: %j", (uri) => {
+  expect(errorOf({ ...remoteEnv, OAUTH_EXTRA_REDIRECT_URI: uri })).toContain(
+    "OAUTH_EXTRA_REDIRECT_URI",
+  );
+});
+
 test("no error text echoes a secret", () => {
   const text = errorOf({
     ...remoteEnv,
