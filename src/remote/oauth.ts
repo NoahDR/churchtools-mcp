@@ -75,6 +75,9 @@ export function createOAuth({
   if (config.OAUTH_CHATGPT_REDIRECT_URI !== undefined) {
     redirectUris.add(config.OAUTH_CHATGPT_REDIRECT_URI);
   }
+  if (config.OAUTH_EXTRA_REDIRECT_URI !== undefined) {
+    redirectUris.add(config.OAUTH_EXTRA_REDIRECT_URI);
+  }
   /** Consent given, GitHub login pending, by the state sent to GitHub. */
   const pending = new Map<
     string,
@@ -207,7 +210,7 @@ export function createOAuth({
     const response = page(
       "Zugriff freigeben",
       `<h1>Zugriff freigeben?</h1>
-<p><strong>${request.redirectUri === config.OAUTH_CHATGPT_REDIRECT_URI ? "ChatGPT" : "Claude"}</strong> möchte auf deine ChurchTools-Daten zugreifen.</p>
+<p><strong>${request.redirectUri === config.OAUTH_CHATGPT_REDIRECT_URI ? "ChatGPT" : claudeRedirectUris.includes(request.redirectUri) ? "Claude" : "Weiterer MCP-Client"}</strong> möchte auf deine ChurchTools-Daten zugreifen.</p>
 <p>Rückkehr nach: <code>${escapeHtml(request.redirectUri)}</code></p>
 <form method="post" action="/authorize">${hidden}<button type="submit">Weiter mit GitHub</button></form>
 <p>Nicht du? Schließe diese Seite.</p>`,
