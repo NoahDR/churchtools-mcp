@@ -11,6 +11,8 @@ primary_region = "fra"
   PUBLIC_URL = "https://<deine-app>.fly.dev"
   # Optional: exact ChatGPT OAuth callback shown during setup (see docs/remote.md).
   # OAUTH_CHATGPT_REDIRECT_URI = "https://chatgpt.com/connector/oauth/<callback-id>"
+  # Optional: exact additional HTTPS callback from a trusted MCP client (e.g. Grok Bot).
+  # OAUTH_EXTRA_REDIRECT_URI = "https://<trusted-client>/<exact-callback>"
   CT_READONLY = "true"
   CT_REMOTE_GENERIC_API = "false"
 
