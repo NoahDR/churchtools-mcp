@@ -194,6 +194,71 @@ test("ChatGPT opt-in keeps Claude and does not allow other callbacks", async () 
   }
 });
 
+const extraCallback = "https://www.cursor.com/bot/mcp/oauth/callback";
+
+test("extra HTTPS callback is opt-in and still requires GitHub, PKCE and static client authentication", async () => {
+  const params = authorizeParams({ redirect_uri: extraCallback });
+  const path = `/authorize?${new URLSearchParams(params)}`;
+  expect((await makeApp().send(path)).status).toBe(400);
+  const app = makeApp(
+    {
+      OAUTH_EXTRA_REDIRECT_URI: extraCallback,
+      OAUTH_CHATGPT_REDIRECT_URI: chatgptCallback,
+    },
+    ...githubAnswers(),
+  );
+  const consent = await app.send(path);
+  expect(consent.status).toBe(200);
+  expect(await consent.text()).toContain(
+    "<strong>Weiterer MCP-Client</strong>",
+  );
+  const returned = await loginAs(app, params);
+  const redirect = new URL(returned.headers.get("location") ?? "");
+  expect(redirect.origin + redirect.pathname).toBe(extraCallback);
+  expect(redirect.searchParams.get("state")).toBe("client-state");
+  const tokenParams = {
+    grant_type: "authorization_code",
+    code: codeOf(returned),
+    redirect_uri: extraCallback,
+    code_verifier: verifier,
+    resource: `${publicUrl}/mcp`,
+  };
+  expect(
+    (await exchange(app, { ...tokenParams, client_secret: "wrong" })).status,
+  ).toBe(401);
+  const result = await exchange(app, tokenParams);
+  expect(result.status).toBe(200);
+  const token = (await jsonOf(result)).access_token as string;
+  expect((await rpc(app, token, { method: "tools/list" })).status).toBe(200);
+  for (const uri of [
+    callback,
+    "https://claude.com/api/mcp/auth_callback",
+    chatgptCallback,
+  ]) {
+    expect(
+      (
+        await app.send(
+          `/authorize?${new URLSearchParams(authorizeParams({ redirect_uri: uri }))}`,
+        )
+      ).status,
+    ).toBe(200);
+  }
+  for (const uri of [
+    `${extraCallback}/`,
+    `${extraCallback}?x=1`,
+    "https://www.cursor.com.evil.example/bot/mcp/oauth/callback",
+    "https://www.cursor.com/agents/mcp/oauth/callback",
+  ]) {
+    expect(
+      (
+        await app.send(
+          `/authorize?${new URLSearchParams(authorizeParams({ redirect_uri: uri }))}`,
+        )
+      ).status,
+    ).toBe(400);
+  }
+});
+
 test("claude.com is an allowed callback as well", async () => {
   const uri = "https://claude.com/api/mcp/auth_callback";
   const app = makeApp({}, ...githubAnswers());
