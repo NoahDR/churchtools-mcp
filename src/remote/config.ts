@@ -21,6 +21,23 @@ const chatgptRedirectUri = z
     "must be the exact HTTPS OAuth callback shown by ChatGPT",
   );
 
+// A further client may opt in to one literal, canonical HTTPS callback.
+// This is an operator-controlled trust decision, not a dynamic registration.
+const extraRedirectUri = z.string().refine((uri) => {
+  const url = URL.parse(uri);
+  return (
+    url !== null &&
+    url.protocol === "https:" &&
+    uri === url.href &&
+    url.username === "" &&
+    url.password === "" &&
+    !/[\s*?#\\]/.test(uri) &&
+    ![...uri].some(
+      (char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127,
+    )
+  );
+}, "must be one exact canonical HTTPS OAuth callback without query, fragment, credentials or wildcard");
+
 const bool = (fallback: boolean) =>
   z
     .enum(["true", "false"], "must be true or false")
@@ -31,6 +48,7 @@ const envSchema = z.object({
   PUBLIC_URL: publicUrl,
   OAUTH_CLIENT_ID: required,
   OAUTH_CHATGPT_REDIRECT_URI: chatgptRedirectUri.optional(),
+  OAUTH_EXTRA_REDIRECT_URI: extraRedirectUri.optional(),
   OAUTH_CLIENT_SECRET: required.refine(
     (secret) => Buffer.byteLength(secret) >= 32,
     "must be at least 32 bytes",
