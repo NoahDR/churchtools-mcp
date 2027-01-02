@@ -49,6 +49,7 @@ const envSchema = z.object({
   OAUTH_CLIENT_ID: required,
   OAUTH_CHATGPT_REDIRECT_URI: chatgptRedirectUri.optional(),
   OAUTH_EXTRA_REDIRECT_URI: extraRedirectUri.optional(),
+  OAUTH_ENABLE_GROK_REDIRECTS: bool(false),
   OAUTH_CLIENT_SECRET: required.refine(
     (secret) => Buffer.byteLength(secret) >= 32,
     "must be at least 32 bytes",

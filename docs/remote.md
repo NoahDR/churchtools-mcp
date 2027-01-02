@@ -18,7 +18,8 @@ Claude ──HTTPS──▶ Fly.io (fra, 1 Maschine, 256 MB) ──HTTPS + Login
 - **Keine Client-Registrierung.** Es gibt genau einen Client (`OAUTH_CLIENT_ID`/`OAUTH_CLIENT_SECRET`) und standardmäßig zwei
   erlaubte Rücksprung-Adressen (`https://claude.ai/api/mcp/auth_callback`, `https://claude.com/api/mcp/auth_callback`).
   Optional lassen `OAUTH_CHATGPT_REDIRECT_URI` und `OAUTH_EXTRA_REDIRECT_URI` je genau eine explizit
-  konfigurierte HTTPS-Adresse zu.
+  konfigurierte HTTPS-Adresse zu. `OAUTH_ENABLE_GROK_REDIRECTS=true` aktiviert zusätzlich genau die drei
+  veröffentlichten HTTPS-Callbacks für Grok Bot / Cursor (Standard `false`).
   PKCE (S256) ist Pflicht, der `resource`-Parameter muss `${PUBLIC_URL}/mcp` sein.
 - **Tokens.** JWT HS256 mit `JWT_SECRET`, Zielgruppe `${PUBLIC_URL}/mcp`. Access-Token 10 Minuten, Refresh-Token
   30 Tage mit Rotation. Bei jedem Refresh werden Allowlist und `TOKEN_EPOCH` neu geprüft. Auth-Codes gelten 60
@@ -69,7 +70,7 @@ aber nicht die Weitergabe von Daten an den verbundenen Client.
 3. Nach einem bewusst freigegebenen Deploy der Testinstanz die Anmeldung über GitHub prüfen. Die
    Einwilligungsseite muss **ChatGPT** und die exakte Rücksprung-Adresse zeigen.
 
-Ohne beide optionalen Einstellungen bleiben nur die bestehenden Claude-Callbacks zulässig.
+Ohne die optionalen Einstellungen bleiben nur die bestehenden Claude-Callbacks zulässig.
 [ChatGPT OAuth-Dokumentation](https://developers.openai.com/plugins/build/auth#redirect-url)
 
 ## Optional: Grok Bot als weiterer MCP-Client
@@ -81,13 +82,18 @@ mit Auth-Methode `none`. Die Freigabe über GitHub, S256-PKCE und der exakte `re
 1. Zunächst getrennte Testinstanz mit fiktiven Daten und `CT_READONLY=true`, `CT_REMOTE_GENERIC_API=false` betreiben.
 2. In Grok Bot unter **Connect apps → Add a custom connector → Remote HTTPS** die URL `${PUBLIC_URL}/mcp` und
    `OAUTH_CLIENT_ID` / `OAUTH_CLIENT_SECRET` eintragen, nicht die GitHub-Zugangsdaten. Secret nicht im Chat posten.
-3. Die tatsächlich für diesen Connector verwendete, vertrauenswürdige HTTPS-Callback-URL als
-   `OAUTH_EXTRA_REDIRECT_URI` im `[env]`-Block von `fly.toml` setzen. Das veröffentlichte Client-Metadatendokument
-   nennt z. B. `https://www.cursor.com/bot/mcp/oauth/callback`, `https://www.cursor.com/agents/mcp/oauth/callback`
-   und `https://grok.com/connectors-oauth-exchange-code/`. Dies sind mögliche Adressen, keine verifizierte
-   Zuordnung zur konkreten Installation. Nur die im tatsächlichen Anmeldevorgang verwendete exakte Adresse
-   freischalten. Query, Fragment, Platzhalter und Wildcards werden nicht unterstützt. Der GitHub-Callback bleibt unverändert.
-4. Nach freigegebenem Test-Deploy über **Authenticate** anmelden. Die Einwilligungsseite zeigt „Weiterer MCP-Client“
+3. `OAUTH_ENABLE_GROK_REDIRECTS = "true"` im `[env]`-Block von `fly.toml` setzen. Damit werden genau diese drei
+   publizierten HTTPS-Callbacks gemeinsam aktiviert:
+   - `https://www.cursor.com/bot/mcp/oauth/callback`
+   - `https://www.cursor.com/agents/mcp/oauth/callback`
+   - `https://grok.com/connectors-oauth-exchange-code/`
+
+   Das Client-Metadatendokument nennt weitere Rücksprung-Adressen (z. B. Loopback), die nicht freigeschaltet
+   werden. `OAUTH_EXTRA_REDIRECT_URI` bleibt unabhängig für einen ausdrücklich konfigurierten zusätzlichen
+   HTTPS-Callback verfügbar. Der GitHub-Callback bleibt unverändert. Ohne den neuen Schalter (oder bei `false`)
+   bleiben die bisherigen erlaubten Adressen unverändert.
+
+4. Nach freigegebenem Test-Deploy über **Authenticate** anmelden. Die Einwilligungsseite zeigt „Grok Bot / Cursor“
    und die genaue Rückkehradresse. Erst nach erfolgreicher Testanmeldung und Prüfung der Tool-Liste für echte Daten freigeben.
 
 Falls Grok Bot nur dynamische Registrierung verlangt, die Client-Authentifizierung nicht sendet oder `resource` fehlt,
